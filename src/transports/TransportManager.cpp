@@ -9,6 +9,7 @@
 
 #include <QMetaObject>
 #include <cmath>
+#include <numbers>
 
 namespace emb {
 
@@ -252,9 +253,9 @@ void TransportManager::onSimulatorTick() {
 
     for (int i = 0; i < 4; ++i) {
         const double t = baseTs - (3 - i) * dt;
-        const double clean = std::sin(2.0 * M_PI * 1.2 * simPhase_);
-        const double noise = 0.28 * std::sin(2.0 * M_PI * 18.5 * simPhase_)
-                           + 0.14 * std::cos(2.0 * M_PI * 43.0 * simPhase_);
+        const double clean = std::sin(2.0 * std::numbers::pi * 1.2 * simPhase_);
+        const double noise = 0.28 * std::sin(2.0 * std::numbers::pi * 18.5 * simPhase_)
+                           + 0.14 * std::cos(2.0 * std::numbers::pi * 43.0 * simPhase_);
         const double raw = clean + noise;
         rawBatch.push_back(SamplePoint{t, raw});
         filteredBatch.push_back(SamplePoint{t, clean});

@@ -160,6 +160,18 @@ target_link_libraries(EmbWorkbench PRIVATE
     Qt6::OpenGLWidgets
 )
 
+target_compile_options(emb_dsp PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+target_compile_options(emb_core PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+target_compile_options(EmbWorkbench PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+
+if(WIN32)
+    target_sources(EmbWorkbench PRIVATE resources/app.rc)
+    target_compile_definitions(qcustomplot PRIVATE _USE_MATH_DEFINES NOMINMAX)
+    target_compile_definitions(emb_dsp PRIVATE _USE_MATH_DEFINES NOMINMAX)
+    target_compile_definitions(emb_core PRIVATE _USE_MATH_DEFINES NOMINMAX)
+    target_compile_definitions(EmbWorkbench PRIVATE _USE_MATH_DEFINES NOMINMAX)
+endif()
+
 set_target_properties(EmbWorkbench PROPERTIES
     WIN32_EXECUTABLE TRUE
     MACOSX_BUNDLE TRUE
