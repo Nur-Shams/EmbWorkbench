@@ -1,0 +1,50 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 24,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "linux-qt6103-debug",
+      "displayName": "Linux Qt 6.10.3 (Debug)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_PREFIX_PATH": "/home/antigravity/Qt/6.10.3/gcc_64"
+      }
+    },
+    {
+      "name": "linux-qt6103-release",
+      "displayName": "Linux Qt 6.10.3 (Release)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_PREFIX_PATH": "/home/antigravity/Qt/6.10.3/gcc_64"
+      }
+    },
+    {
+      "name": "windows-qt6103-msvc",
+      "displayName": "Windows Qt 6.10.3 (MSVC)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/win-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_PREFIX_PATH": "C:/Qt/6.10.3/msvc2022_64"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "debug",
+      "configurePreset": "linux-qt6103-debug"
+    },
+    {
+      "name": "release",
+      "configurePreset": "linux-qt6103-release"
+    }
+  ]
+}

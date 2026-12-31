@@ -1,6 +1,8 @@
-src/mainwindow.cpp.autosave
-src/QtSerialMonitor.pro.user
-src/QtSerialMonitor.pro.user.*
-/build/*
-/build*
-*.pro.user
+build/
+.cache/
+*.user
+*.autosave
+.vscode/
+.idea/
+CMakeUserPresets.json
+*.log
