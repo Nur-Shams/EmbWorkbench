@@ -96,15 +96,16 @@ QStatusBar::item {
     border: none;
 }
 
-/* Compact Standard-Size Inputs & Lists */
+/* Compact Standard Qt Creator-Size Inputs & Lists */
 QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {
     background-color: #191b1f;
     color: #dcdcdc;
     border: 1px solid #3a3f47;
     border-radius: 2px;
-    padding: 2px 5px;
-    min-height: 19px;
-    font-size: 9pt;
+    padding: 1px 5px;
+    min-height: 18px;
+    max-height: 22px;
+    font-size: 8.5pt;
     selection-background-color: #2d7cc4;
     selection-color: #ffffff;
 }
@@ -114,7 +115,7 @@ QPlainTextEdit, QTextEdit, QListWidget, QTreeWidget, QTableWidget {
     border: 1px solid #343840;
     border-radius: 2px;
     padding: 2px;
-    font-size: 9pt;
+    font-size: 8.5pt;
     selection-background-color: #2d7cc4;
     selection-color: #ffffff;
 }
@@ -123,7 +124,7 @@ QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus, QPlainTe
 }
 QComboBox::drop-down {
     border: none;
-    width: 18px;
+    width: 16px;
 }
 QComboBox QAbstractItemView {
     background-color: #25282e;
@@ -132,15 +133,16 @@ QComboBox QAbstractItemView {
     selection-background-color: #2d7cc4;
 }
 
-/* Compact Standard-Size Buttons */
+/* Compact Standard Qt Creator-Size Buttons (22px tall) */
 QPushButton {
     background-color: #2d7cc4;
     color: #ffffff;
     border: 1px solid #2467a3;
     border-radius: 2px;
-    padding: 3px 9px;
-    min-height: 20px;
-    font-size: 9pt;
+    padding: 1px 8px;
+    min-height: 18px;
+    max-height: 22px;
+    font-size: 8.5pt;
     font-weight: 500;
 }
 QPushButton:hover {
@@ -184,7 +186,7 @@ QTabWidget::pane {
 QTabBar::tab {
     background-color: #2c3037;
     color: #a6abb4;
-    padding: 4px 10px;
+    padding: 3px 9px;
     font-size: 8.5pt;
     border-right: 1px solid #1b1d22;
     border-bottom: 2px solid transparent;

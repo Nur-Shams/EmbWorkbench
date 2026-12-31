@@ -12,15 +12,32 @@
 #include <QString>
 #include <QTimer>
 #include <QVariantMap>
+#include <deque>
+#include <vector>
 
 namespace emb {
 
+struct NodeTypeInfo {
+    QString type;
+    QString category; // Common, Network & I/O, Function & Logic, Parser & Data, Math & Matrix (Eigen), Signal Processing (DSP)
+    QString label;
+    QString accentHex;
+    bool hasInput = true;
+    bool hasOutput = true;
+    QString primaryKey;
+    QString primaryLabel;
+    QString secondaryKey;
+    QString secondaryLabel;
+};
+
 struct FlowNode {
     QString id;
-    QString type; // DataBusIn, SignalGen, GainOffset, LowpassIir, Threshold, JsScript, DataBusOut, TransportTx, MqttPub, DebugProbe
+    QString type;
     QString title;
     double x = 0.0;
     double y = 0.0;
+    double width = 178.0;
+    double height = 78.0;
     QVariantMap params;
     double lastValue = 0.0;
     QString lastDisplay;
@@ -35,8 +52,9 @@ struct FlowEdge {
 };
 
 /**
- * Real-time dataflow execution engine supporting DataBus I/O, SignalGen, DSP,
- * Threshold triggers, Transport/MQTT outputs, and live QJSEngine JS scripts.
+ * Real-time dataflow execution engine supporting full Node-RED-style node groups,
+ * Serial/TCP/UDP/MQTT I/O, QJSEngine scripting, Eigen 3.4 Linear Algebra & Matrix nodes,
+ * and DSP blocks (FIR, IIR, FFT Peak, Envelope, Derivative, Moving Average).
  */
 class FlowEngine : public QObject {
     Q_OBJECT
@@ -46,6 +64,9 @@ public:
                         TransportManager *transportMgr,
                         MqttClient *mqttClient = nullptr,
                         QObject *parent = nullptr);
+
+    static const QList<NodeTypeInfo> &nodeCatalog();
+    static NodeTypeInfo infoForType(const QString &type);
 
     QString addNode(const QString &type, double x, double y, const QVariantMap &params = {});
     bool removeNode(const QString &nodeId);
@@ -84,6 +105,14 @@ private:
     QList<FlowEdge> edges_;
     QHash<QString, double> lpfState_;
     QHash<QString, double> lastTxValue_;
+    QHash<QString, double> rbeState_;
+    QHash<QString, double> rateState_;
+    QHash<QString, double> prevDerivX_;
+    QHash<QString, double> prevDerivT_;
+    QHash<QString, double> integState_;
+    QHash<QString, double> envState_;
+    QHash<QString, std::deque<double>> ringHistory_;
+    QHash<QString, double> linkBus_;
     int nextId_ = 1;
     QTimer *tickTimer_ = nullptr;
 };

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/AppSettings.h"
 #include "core/DataBus.h"
 #include "core/ModuleInterface.h"
 #include "transports/TransportManager.h"
@@ -13,22 +14,19 @@
 
 namespace emb {
 
-/**
- * Unified "Monitor" mode bundling Serial / TCP / UDP / Network Finder
- * together with the Universal Real-Time Charts & Oscilloscope in a single tab.
- */
 class ConnectChartModule : public QObject, public IWorkbenchModule {
     Q_OBJECT
 
 public:
     explicit ConnectChartModule(DataBus *dataBus,
                                 TransportManager *transportMgr,
+                                AppSettings *settings,
                                 QWidget *parent = nullptr);
 
     QString id() const override { return QStringLiteral("connect_chart"); }
     QString title() const override { return QStringLiteral("Monitor"); }
     QString tooltip() const override {
-        return QStringLiteral("Serial / TCP / UDP Connections, Network Finder & Universal Charts");
+        return QStringLiteral("Serial / TCP / UDP Connections, Network Finder & Multi-Chart Oscilloscope");
     }
     QString iconSvg() const override;
 
@@ -40,6 +38,7 @@ public:
 
 public slots:
     void applyTheme(bool isDark);
+    void applySettings();
 
 signals:
     void openMqttBrokerRequested(const QString &host, quint16 port);

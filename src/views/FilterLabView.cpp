@@ -1,35 +1,66 @@
 #include "views/FilterLabView.h"
 
 #include "core/EmbeddedControlProtocol.h"
-#include "qcustomplot.h"
 
 #include <QFontDatabase>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QPainter>
 #include <QScrollArea>
 #include <QTabWidget>
 #include <QVBoxLayout>
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 
 namespace emb {
 
-FilterLabModule::FilterLabModule(DataBus *dataBus, TransportManager *transportMgr, QWidget *parent)
-    : QObject(parent), dataBus_(dataBus), transportMgr_(transportMgr) {
+namespace {
+QList<QPointF> makePoints(const std::vector<double> &xs, const std::vector<double> &ys) {
+    const std::size_t n = std::min(xs.size(), ys.size());
+    QList<QPointF> pts;
+    pts.reserve(static_cast<qsizetype>(n));
+    for (std::size_t i = 0; i < n; ++i) {
+        if (std::isfinite(xs[i]) && std::isfinite(ys[i])) {
+            pts.append(QPointF(xs[i], ys[i]));
+        }
+    }
+    return pts;
+}
+
+void autoRangeY(const QList<QPointF> &pts, double &minY, double &maxY, bool &hasData) {
+    for (const auto &pt : pts) {
+        if (!hasData) {
+            minY = maxY = pt.y();
+            hasData = true;
+        } else {
+            minY = std::min(minY, pt.y());
+            maxY = std::max(maxY, pt.y());
+        }
+    }
+}
+} // namespace
+
+FilterLabModule::FilterLabModule(DataBus *dataBus,
+                                 TransportManager *transportMgr,
+                                 AppSettings *settings,
+                                 QWidget *parent)
+    : QObject(parent), dataBus_(dataBus), transportMgr_(transportMgr), settings_(settings) {
     // ---- Side Bar: Filter Spec + Remote MCU Sync ----
     auto *sbScroll = new QScrollArea(parent);
     sbScroll->setWidgetResizable(true);
     sbScroll->setFrameShape(QFrame::NoFrame);
     auto *sbInner = new QWidget(sbScroll);
     auto *sbLayout = new QVBoxLayout(sbInner);
-    sbLayout->setContentsMargins(10, 10, 10, 10);
-    sbLayout->setSpacing(8);
+    sbLayout->setContentsMargins(8, 8, 8, 8);
+    sbLayout->setSpacing(6);
 
     auto *specGrp = new QGroupBox(QStringLiteral("Filter Specification"), sbInner);
     auto *form = new QFormLayout(specGrp);
-    form->setSpacing(6);
+    form->setSpacing(5);
 
     classCombo_ = new QComboBox(specGrp);
     classCombo_->addItems({QStringLiteral("FIR (Linear Phase)"), QStringLiteral("IIR (SOS Biquad Cascade)")});
@@ -97,7 +128,7 @@ FilterLabModule::FilterLabModule(DataBus *dataBus, TransportManager *transportMg
     // Remote Hardware Control
     auto *mcuGrp = new QGroupBox(QStringLiteral("Remote Embedded Hardware"), sbInner);
     auto *mcuForm = new QFormLayout(mcuGrp);
-    mcuForm->setSpacing(6);
+    mcuForm->setSpacing(5);
 
     targetSessionCombo_ = new QComboBox(mcuGrp);
     protoFormatCombo_ = new QComboBox(mcuGrp);
@@ -120,48 +151,117 @@ FilterLabModule::FilterLabModule(DataBus *dataBus, TransportManager *transportMg
     // ---- Main Workspace: 3 Tabs ----
     mainView_ = new QWidget(parent);
     auto *mainLayout = new QVBoxLayout(mainView_);
-    mainLayout->setContentsMargins(10, 10, 10, 10);
+    mainLayout->setContentsMargins(6, 6, 6, 6);
 
     auto *tabs = new QTabWidget(mainView_);
 
-    // Tab 1: 2x2 Filter Response Grid
+    // Tab 1: 2x2 Filter Response Grid (Qt6::Charts)
     auto *respPage = new QWidget(tabs);
     auto *grid = new QGridLayout(respPage);
-    grid->setSpacing(8);
+    grid->setContentsMargins(4, 4, 4, 4);
+    grid->setSpacing(6);
 
-    magPlot_ = new QCustomPlot(respPage);
-    magPlot_->xAxis->setLabel(QStringLiteral("Frequency (Hz)"));
-    magPlot_->yAxis->setLabel(QStringLiteral("Magnitude (dB)"));
-    magPlot_->legend->setVisible(true);
-    magPlot_->setInteractions(QCP::iRangeDrag | QCP::iRangeZoom);
+    // 1) Magnitude
+    magPane_ = createChartPane(respPage, QStringLiteral("Frequency (Hz)"), QStringLiteral("Magnitude (dB)"));
+    magIdealSeries_ = new QLineSeries(magPane_.chart);
+    magIdealSeries_->setName(QStringLiteral("Ideal (Double)"));
+    magIdealSeries_->setPen(QPen(QColor(QStringLiteral("#4fc1ff")), 1.8));
+    magPane_.chart->addSeries(magIdealSeries_);
+    magIdealSeries_->attachAxis(magPane_.axisX);
+    magIdealSeries_->attachAxis(magPane_.axisY);
 
-    phasePlot_ = new QCustomPlot(respPage);
-    phasePlot_->xAxis->setLabel(QStringLiteral("Frequency (Hz)"));
-    phasePlot_->yAxis->setLabel(QStringLiteral("Phase (deg)"));
-    phasePlot_->yAxis2->setVisible(true);
-    phasePlot_->yAxis2->setLabel(QStringLiteral("Group Delay (samples)"));
-    phasePlot_->legend->setVisible(true);
-    phasePlot_->setInteractions(QCP::iRangeDrag | QCP::iRangeZoom);
+    magQuantSeries_ = new QLineSeries(magPane_.chart);
+    magQuantSeries_->setName(QStringLiteral("Quantized"));
+    magQuantSeries_->setPen(QPen(QColor(QStringLiteral("#ce9178")), 1.5, Qt::DashLine));
+    magPane_.chart->addSeries(magQuantSeries_);
+    magQuantSeries_->attachAxis(magPane_.axisX);
+    magQuantSeries_->attachAxis(magPane_.axisY);
 
-    impulsePlot_ = new QCustomPlot(respPage);
-    impulsePlot_->xAxis->setLabel(QStringLiteral("Sample Index (n)"));
-    impulsePlot_->yAxis->setLabel(QStringLiteral("Amplitude"));
-    impulsePlot_->legend->setVisible(true);
+    // 2) Phase & Group Delay
+    phasePane_ = createChartPane(respPage, QStringLiteral("Frequency (Hz)"),
+                                 QStringLiteral("Phase (deg)"), QStringLiteral("Group Delay (samp)"));
+    phaseSeries_ = new QLineSeries(phasePane_.chart);
+    phaseSeries_->setName(QStringLiteral("Phase (deg)"));
+    phaseSeries_->setPen(QPen(QColor(QStringLiteral("#4ec9b0")), 1.6));
+    phasePane_.chart->addSeries(phaseSeries_);
+    phaseSeries_->attachAxis(phasePane_.axisX);
+    phaseSeries_->attachAxis(phasePane_.axisY);
 
-    pzPlot_ = new QCustomPlot(respPage);
-    pzPlot_->xAxis->setLabel(QStringLiteral("Real(z)"));
-    pzPlot_->yAxis->setLabel(QStringLiteral("Imag(z)"));
-    pzPlot_->legend->setVisible(true);
+    gdSeries_ = new QLineSeries(phasePane_.chart);
+    gdSeries_->setName(QStringLiteral("Group Delay"));
+    gdSeries_->setPen(QPen(QColor(QStringLiteral("#c586c0")), 1.5));
+    phasePane_.chart->addSeries(gdSeries_);
+    gdSeries_->attachAxis(phasePane_.axisX);
+    gdSeries_->attachAxis(phasePane_.axisY2);
 
-    grid->addWidget(magPlot_, 0, 0);
-    grid->addWidget(phasePlot_, 0, 1);
-    grid->addWidget(impulsePlot_, 1, 0);
-    grid->addWidget(pzPlot_, 1, 1);
+    // 3) Impulse & Step
+    impulsePane_ = createChartPane(respPage, QStringLiteral("Sample Index (n)"), QStringLiteral("Amplitude"));
+    impulseSeries_ = new QLineSeries(impulsePane_.chart);
+    impulseSeries_->setName(QStringLiteral("Impulse h[n]"));
+    impulseSeries_->setPen(QPen(QColor(QStringLiteral("#dcdcaa")), 1.6));
+    impulsePane_.chart->addSeries(impulseSeries_);
+    impulseSeries_->attachAxis(impulsePane_.axisX);
+    impulseSeries_->attachAxis(impulsePane_.axisY);
+
+    stepSeries_ = new QLineSeries(impulsePane_.chart);
+    stepSeries_->setName(QStringLiteral("Step s[n]"));
+    stepSeries_->setPen(QPen(QColor(QStringLiteral("#4fc1ff")), 1.4, Qt::DashLine));
+    impulsePane_.chart->addSeries(stepSeries_);
+    stepSeries_->attachAxis(impulsePane_.axisX);
+    stepSeries_->attachAxis(impulsePane_.axisY);
+
+    // 4) Z-Plane Pole-Zero
+    pzPane_ = createChartPane(respPage, QStringLiteral("Real(z)"), QStringLiteral("Imag(z)"));
+    unitCircleSeries_ = new QLineSeries(pzPane_.chart);
+    unitCircleSeries_->setName(QStringLiteral("Unit Circle"));
+    unitCircleSeries_->setPen(QPen(QColor(QStringLiteral("#6a737d")), 1.1, Qt::DashLine));
+    {
+        QList<QPointF> circlePts;
+        circlePts.reserve(181);
+        for (int i = 0; i <= 180; ++i) {
+            const double ang = 2.0 * std::numbers::pi * i / 180.0;
+            circlePts.append(QPointF(std::cos(ang), std::sin(ang)));
+        }
+        unitCircleSeries_->replace(circlePts);
+    }
+    pzPane_.chart->addSeries(unitCircleSeries_);
+    unitCircleSeries_->attachAxis(pzPane_.axisX);
+    unitCircleSeries_->attachAxis(pzPane_.axisY);
+
+    polesSeries_ = new QScatterSeries(pzPane_.chart);
+    polesSeries_->setName(QStringLiteral("Poles"));
+    polesSeries_->setMarkerShape(QScatterSeries::MarkerShapeRectangle);
+    polesSeries_->setMarkerSize(7.5);
+    polesSeries_->setColor(QColor(QStringLiteral("#f44747")));
+    polesSeries_->setBorderColor(QColor(QStringLiteral("#ffffff")));
+    pzPane_.chart->addSeries(polesSeries_);
+    polesSeries_->attachAxis(pzPane_.axisX);
+    polesSeries_->attachAxis(pzPane_.axisY);
+
+    zerosSeries_ = new QScatterSeries(pzPane_.chart);
+    zerosSeries_->setName(QStringLiteral("Zeros"));
+    zerosSeries_->setMarkerShape(QScatterSeries::MarkerShapeCircle);
+    zerosSeries_->setMarkerSize(8.0);
+    zerosSeries_->setColor(Qt::transparent);
+    zerosSeries_->setBorderColor(QColor(QStringLiteral("#4ec9b0")));
+    pzPane_.chart->addSeries(zerosSeries_);
+    zerosSeries_->attachAxis(pzPane_.axisX);
+    zerosSeries_->attachAxis(pzPane_.axisY);
+
+    pzPane_.axisX->setRange(-1.35, 1.35);
+    pzPane_.axisY->setRange(-1.35, 1.35);
+
+    grid->addWidget(magPane_.view, 0, 0);
+    grid->addWidget(phasePane_.view, 0, 1);
+    grid->addWidget(impulsePane_.view, 1, 0);
+    grid->addWidget(pzPane_.view, 1, 1);
     tabs->addTab(respPage, QStringLiteral("Filter Responses && Pole-Zero"));
 
     // Tab 2: Raw vs Hardware Filtered Data Viewer
     auto *cmpPage = new QWidget(tabs);
     auto *cmpLayout = new QVBoxLayout(cmpPage);
+    cmpLayout->setContentsMargins(4, 4, 4, 4);
+    cmpLayout->setSpacing(4);
     auto *cmpTop = new QHBoxLayout();
     rawChanCombo_ = new QComboBox(cmpPage);
     hwFiltChanCombo_ = new QComboBox(cmpPage);
@@ -178,25 +278,45 @@ FilterLabModule::FilterLabModule(DataBus *dataBus, TransportManager *transportMg
     cmpLayout->addLayout(cmpTop);
     cmpLayout->addWidget(compareStatsLabel_);
 
-    comparePlot_ = new QCustomPlot(cmpPage);
-    comparePlot_->xAxis->setLabel(QStringLiteral("Time (s)"));
-    comparePlot_->yAxis->setLabel(QStringLiteral("Signal"));
-    comparePlot_->legend->setVisible(true);
+    comparePane_ = createChartPane(cmpPage, QStringLiteral("Time (s)"), QStringLiteral("Signal"));
+    cmpRawSeries_ = new QLineSeries(comparePane_.chart);
+    cmpRawSeries_->setName(QStringLiteral("Raw"));
+    cmpRawSeries_->setPen(QPen(QColor(QStringLiteral("#4fc1ff")), 1.2));
+    comparePane_.chart->addSeries(cmpRawSeries_);
+    cmpRawSeries_->attachAxis(comparePane_.axisX);
+    cmpRawSeries_->attachAxis(comparePane_.axisY);
 
-    residualPlot_ = new QCustomPlot(cmpPage);
-    residualPlot_->xAxis->setLabel(QStringLiteral("Time (s)"));
-    residualPlot_->yAxis->setLabel(QStringLiteral("Error (HW - Ideal)"));
-    residualPlot_->legend->setVisible(true);
+    cmpHwSeries_ = new QLineSeries(comparePane_.chart);
+    cmpHwSeries_->setName(QStringLiteral("HW Filtered"));
+    cmpHwSeries_->setPen(QPen(QColor(QStringLiteral("#4ec9b0")), 1.9));
+    comparePane_.chart->addSeries(cmpHwSeries_);
+    cmpHwSeries_->attachAxis(comparePane_.axisX);
+    cmpHwSeries_->attachAxis(comparePane_.axisY);
 
-    cmpLayout->addWidget(comparePlot_, 2);
-    cmpLayout->addWidget(residualPlot_, 1);
+    cmpIdealSeries_ = new QLineSeries(comparePane_.chart);
+    cmpIdealSeries_->setName(QStringLiteral("Host Ideal Reference"));
+    cmpIdealSeries_->setPen(QPen(QColor(QStringLiteral("#ce9178")), 1.5, Qt::DashLine));
+    comparePane_.chart->addSeries(cmpIdealSeries_);
+    cmpIdealSeries_->attachAxis(comparePane_.axisX);
+    cmpIdealSeries_->attachAxis(comparePane_.axisY);
+
+    residualPane_ = createChartPane(cmpPage, QStringLiteral("Time (s)"), QStringLiteral("Error (HW - Ideal)"));
+    residualSeries_ = new QLineSeries(residualPane_.chart);
+    residualSeries_->setName(QStringLiteral("Residual"));
+    residualSeries_->setPen(QPen(QColor(QStringLiteral("#c586c0")), 1.4));
+    residualPane_.chart->addSeries(residualSeries_);
+    residualSeries_->attachAxis(residualPane_.axisX);
+    residualSeries_->attachAxis(residualPane_.axisY);
+
+    cmpLayout->addWidget(comparePane_.view, 2);
+    cmpLayout->addWidget(residualPane_.view, 1);
     tabs->addTab(cmpPage, QStringLiteral("Raw vs. Hardware Filtered Viewer"));
 
     // Tab 3: CMSIS-DSP C Header & Control Packet
     auto *codePage = new QWidget(tabs);
     auto *codeLayout = new QVBoxLayout(codePage);
     QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-    mono.setPointSize(10);
+    mono.setPointSize(9);
 
     codeLayout->addWidget(new QLabel(QStringLiteral("Generated CMSIS-DSP / C Header:"), codePage));
     codeEditor_ = new CodeEditor(codePage);
@@ -237,15 +357,87 @@ FilterLabModule::FilterLabModule(DataBus *dataBus, TransportManager *transportMg
 
     connect(transportMgr_, &TransportManager::sessionsChanged, this, &FilterLabModule::refreshSessionsAndChannels);
     connect(dataBus_, &DataBus::channelAdded, this, &FilterLabModule::refreshSessionsAndChannels);
+    if (settings_) {
+        connect(settings_, &AppSettings::settingsChanged, this, &FilterLabModule::applySettings);
+    }
 
     applyTheme(true);
+    applySettings();
     refreshSessionsAndChannels();
     recomputeFilter();
 
     compareTimer_ = new QTimer(this);
-    compareTimer_->setInterval(120);
+    compareTimer_->setInterval(80);
     connect(compareTimer_, &QTimer::timeout, this, &FilterLabModule::onCompareTick);
     compareTimer_->start();
+}
+
+FilterLabModule::ChartPane FilterLabModule::createChartPane(QWidget *parent,
+                                                            const QString &xLabel,
+                                                            const QString &yLabel,
+                                                            const QString &y2Label) {
+    ChartPane p;
+    p.chart = new QChart();
+    p.chart->setMargins(QMargins(4, 2, 6, 2));
+    p.chart->setBackgroundRoundness(0);
+    p.chart->legend()->setVisible(true);
+    p.chart->legend()->setAlignment(Qt::AlignTop);
+    QFont lf = p.chart->legend()->font();
+    lf.setPointSize(8);
+    p.chart->legend()->setFont(lf);
+
+    QFont af;
+    af.setPointSize(8);
+
+    p.axisX = new QValueAxis(p.chart);
+    p.axisX->setTitleText(xLabel);
+    p.axisX->setTitleFont(af);
+    p.axisX->setLabelsFont(af);
+    p.axisX->setTickCount(6);
+    p.chart->addAxis(p.axisX, Qt::AlignBottom);
+
+    p.axisY = new QValueAxis(p.chart);
+    p.axisY->setTitleText(yLabel);
+    p.axisY->setTitleFont(af);
+    p.axisY->setLabelsFont(af);
+    p.axisY->setTickCount(5);
+    p.chart->addAxis(p.axisY, Qt::AlignLeft);
+
+    if (!y2Label.isEmpty()) {
+        p.axisY2 = new QValueAxis(p.chart);
+        p.axisY2->setTitleText(y2Label);
+        p.axisY2->setTitleFont(af);
+        p.axisY2->setLabelsFont(af);
+        p.axisY2->setTickCount(5);
+        p.chart->addAxis(p.axisY2, Qt::AlignRight);
+    }
+
+    p.view = new QChartView(p.chart, parent);
+    p.view->setRubberBand(QChartView::RectangleRubberBand);
+    p.view->setFrameShape(QFrame::StyledPanel);
+    return p;
+}
+
+void FilterLabModule::styleChartPane(ChartPane &pane, bool isDark) {
+    const QColor bg = isDark ? QColor(QStringLiteral("#1e2024")) : QColor(QStringLiteral("#ffffff"));
+    const QColor fg = isDark ? QColor(QStringLiteral("#d0d4dc")) : QColor(QStringLiteral("#2a2d34"));
+    const QColor grid = isDark ? QColor(QStringLiteral("#32363f")) : QColor(QStringLiteral("#e2e5ea"));
+
+    pane.chart->setBackgroundBrush(QBrush(bg));
+    pane.chart->setPlotAreaBackgroundVisible(true);
+    pane.chart->setPlotAreaBackgroundBrush(QBrush(bg));
+    pane.chart->legend()->setLabelColor(fg);
+
+    auto styleAxis = [&](QValueAxis *ax) {
+        if (!ax) return;
+        ax->setLinePenColor(grid);
+        ax->setGridLineColor(grid);
+        ax->setLabelsColor(fg);
+        ax->setTitleBrush(QBrush(fg));
+    };
+    styleAxis(pane.axisX);
+    styleAxis(pane.axisY);
+    styleAxis(pane.axisY2);
 }
 
 QString FilterLabModule::iconSvg() const {
@@ -256,30 +448,22 @@ QString FilterLabModule::iconSvg() const {
         "</svg>");
 }
 
-void FilterLabModule::stylePlot(QCustomPlot *plot, bool isDark) {
-    const QColor bg = isDark ? QColor(QStringLiteral("#1e1e1e")) : QColor(QStringLiteral("#ffffff"));
-    const QColor fg = isDark ? QColor(QStringLiteral("#d4d4d4")) : QColor(QStringLiteral("#333333"));
-    const QColor grid = isDark ? QColor(QStringLiteral("#333333")) : QColor(QStringLiteral("#e5e5e5"));
-    plot->setBackground(QBrush(bg));
-    plot->axisRect()->setBackground(QBrush(bg));
-    for (QCPAxis *ax : {plot->xAxis, plot->yAxis, plot->xAxis2, plot->yAxis2}) {
-        ax->setBasePen(QPen(fg, 1));
-        ax->setTickPen(QPen(fg, 1));
-        ax->setTickLabelColor(fg);
-        ax->setLabelColor(fg);
-        ax->grid()->setPen(QPen(grid, 1));
-    }
-    plot->legend->setBrush(QBrush(isDark ? QColor(37, 37, 38, 210) : QColor(255, 255, 255, 210)));
-    plot->legend->setBorderPen(QPen(grid));
-    plot->legend->setTextColor(fg);
-    plot->replot(QCustomPlot::rpQueuedReplot);
-}
-
 void FilterLabModule::applyTheme(bool isDark) {
     isDark_ = isDark;
-    for (QCustomPlot *p : {magPlot_, phasePlot_, impulsePlot_, pzPlot_, comparePlot_, residualPlot_}) {
-        stylePlot(p, isDark);
+    for (ChartPane *p : {&magPane_, &phasePane_, &impulsePane_, &pzPane_, &comparePane_, &residualPane_}) {
+        styleChartPane(*p, isDark);
     }
+}
+
+void FilterLabModule::applySettings() {
+    const bool aa = settings_ ? settings_->chartAntialiasing() : true;
+    const bool gl = settings_ ? settings_->chartOpenGl() : false;
+    for (ChartPane *p : {&magPane_, &phasePane_, &impulsePane_, &pzPane_, &comparePane_, &residualPane_}) {
+        if (p->view) p->view->setRenderHint(QPainter::Antialiasing, aa);
+    }
+    if (cmpRawSeries_) cmpRawSeries_->setUseOpenGL(gl);
+    if (cmpHwSeries_) cmpHwSeries_->setUseOpenGL(gl);
+    if (residualSeries_) residualSeries_->setUseOpenGL(gl);
 }
 
 void FilterLabModule::refreshSessionsAndChannels() {
@@ -343,106 +527,81 @@ void FilterLabModule::recomputeFilter() {
     quantFilter_ = dsp::FilterDesigner::quantize(idealFilter_, qFmt);
 
     if (quantFilter_.isStable) {
-        stabilityLabel_->setText(QStringLiteral("STABLE  |  max|p| = %1  |  Q-shift = %2")
+        stabilityLabel_->setText(QStringLiteral("STABLE | max|p|=%1 | Q-shift=%2")
                                      .arg(quantFilter_.maxPoleRadius, 0, 'f', 4)
                                      .arg(quantFilter_.qPostShift));
         stabilityLabel_->setStyleSheet(QStringLiteral("color: #4ec9b0; font-weight: 600;"));
     } else {
-        stabilityLabel_->setText(QStringLiteral("UNSTABLE (max|p| = %1 >= 1.0)!").arg(quantFilter_.maxPoleRadius, 0, 'f', 4));
+        stabilityLabel_->setText(QStringLiteral("UNSTABLE (max|p|=%1 >= 1.0)!").arg(quantFilter_.maxPoleRadius, 0, 'f', 4));
         stabilityLabel_->setStyleSheet(QStringLiteral("color: #f44747; font-weight: 600;"));
     }
 
-    const auto idealResp = dsp::FilterDesigner::computeFrequencyResponse(idealFilter_, 512);
-    const auto quantResp = dsp::FilterDesigner::computeFrequencyResponse(quantFilter_, 512);
+    const auto idealResp = dsp::FilterDesigner::computeFrequencyResponse(idealFilter_, 320);
+    const auto quantResp = dsp::FilterDesigner::computeFrequencyResponse(quantFilter_, 320);
 
-    auto toQVec = [](const std::vector<double> &v) {
-        return QVector<double>(v.begin(), v.end());
-    };
+    // 1. Magnitude
+    magQuantSeries_->setName(QStringLiteral("Quantized (%1)").arg(quantCombo_->currentText().split(' ').first()));
+    magIdealSeries_->replace(makePoints(idealResp.freqHz, idealResp.magDb));
+    magQuantSeries_->replace(makePoints(quantResp.freqHz, quantResp.magDb));
+    magPane_.axisX->setRange(0.0, 0.5 * spec.sampleRateHz);
+    magPane_.axisY->setRange(-100.0, 10.0);
 
-    // 1. Magnitude plot
-    magPlot_->clearGraphs();
-    auto *gIdeal = magPlot_->addGraph();
-    gIdeal->setName(QStringLiteral("Ideal (Double)"));
-    gIdeal->setPen(QPen(QColor(QStringLiteral("#4fc1ff")), 2.0));
-    gIdeal->setData(toQVec(idealResp.freqHz), toQVec(idealResp.magDb));
-
-    auto *gQuant = magPlot_->addGraph();
-    gQuant->setName(QStringLiteral("Quantized (%1)").arg(quantCombo_->currentText().split(' ').first()));
-    gQuant->setPen(QPen(QColor(QStringLiteral("#ce9178")), 1.6, Qt::DashLine));
-    gQuant->setData(toQVec(quantResp.freqHz), toQVec(quantResp.magDb));
-
-    magPlot_->xAxis->setRange(0.0, 0.5 * spec.sampleRateHz);
-    magPlot_->yAxis->setRange(-100.0, 10.0);
-    magPlot_->replot(QCustomPlot::rpQueuedReplot);
-
-    // 2. Phase & Group Delay plot
-    phasePlot_->clearGraphs();
-    auto *gPhase = phasePlot_->addGraph(phasePlot_->xAxis, phasePlot_->yAxis);
-    gPhase->setName(QStringLiteral("Phase (deg)"));
-    gPhase->setPen(QPen(QColor(QStringLiteral("#4ec9b0")), 1.8));
-    gPhase->setData(toQVec(quantResp.freqHz), toQVec(quantResp.phaseDeg));
-
-    auto *gGd = phasePlot_->addGraph(phasePlot_->xAxis, phasePlot_->yAxis2);
-    gGd->setName(QStringLiteral("Group Delay"));
-    gGd->setPen(QPen(QColor(QStringLiteral("#c586c0")), 1.6));
-    gGd->setData(toQVec(quantResp.freqHz), toQVec(quantResp.groupDelaySamples));
-
-    phasePlot_->rescaleAxes();
-    phasePlot_->replot(QCustomPlot::rpQueuedReplot);
+    // 2. Phase & Group Delay
+    const auto phasePts = makePoints(quantResp.freqHz, quantResp.phaseDeg);
+    const auto gdPts = makePoints(quantResp.freqHz, quantResp.groupDelaySamples);
+    phaseSeries_->replace(phasePts);
+    gdSeries_->replace(gdPts);
+    phasePane_.axisX->setRange(0.0, 0.5 * spec.sampleRateHz);
+    {
+        double lo = -180.0, hi = 180.0;
+        bool ok = false;
+        autoRangeY(phasePts, lo, hi, ok);
+        if (ok) {
+            const double pad = std::max(5.0, (hi - lo) * 0.08);
+            phasePane_.axisY->setRange(lo - pad, hi + pad);
+        }
+    }
+    {
+        double lo = 0.0, hi = 10.0;
+        bool ok = false;
+        autoRangeY(gdPts, lo, hi, ok);
+        if (ok) {
+            const double pad = std::max(0.5, (hi - lo) * 0.1);
+            phasePane_.axisY2->setRange(lo - pad, hi + pad);
+        }
+    }
 
     // 3. Impulse & Step response
     const int respLen = std::max(64, spec.order * 2);
     const auto imp = dsp::FilterDesigner::computeImpulseResponse(quantFilter_, respLen);
     const auto stp = dsp::FilterDesigner::computeStepResponse(quantFilter_, respLen);
-    QVector<double> nIdx(respLen);
-    for (int i = 0; i < respLen; ++i) nIdx[i] = i;
-
-    impulsePlot_->clearGraphs();
-    auto *gImp = impulsePlot_->addGraph();
-    gImp->setName(QStringLiteral("Impulse h[n]"));
-    gImp->setPen(QPen(QColor(QStringLiteral("#dcdcaa")), 1.8));
-    gImp->setData(nIdx, toQVec(imp));
-
-    auto *gStep = impulsePlot_->addGraph();
-    gStep->setName(QStringLiteral("Step s[n]"));
-    gStep->setPen(QPen(QColor(QStringLiteral("#4fc1ff")), 1.5, Qt::DashLine));
-    gStep->setData(nIdx, toQVec(stp));
-
-    impulsePlot_->rescaleAxes();
-    impulsePlot_->replot(QCustomPlot::rpQueuedReplot);
-
-    // 4. Z-Plane Pole-Zero plot
-    pzPlot_->clearPlottables();
-    auto *unitCircle = new QCPCurve(pzPlot_->xAxis, pzPlot_->yAxis);
-    unitCircle->setName(QStringLiteral("Unit Circle"));
-    unitCircle->setPen(QPen(QColor(QStringLiteral("#666666")), 1.2, Qt::DashLine));
-    QVector<double> ux(181), uy(181);
-    for (int i = 0; i <= 180; ++i) {
-        const double ang = 2.0 * std::numbers::pi * i / 180.0;
-        ux[i] = std::cos(ang);
-        uy[i] = std::sin(ang);
+    QList<QPointF> impPts, stpPts;
+    impPts.reserve(respLen);
+    stpPts.reserve(respLen);
+    double yLo = 0.0, yHi = 1.0;
+    bool hasImp = false;
+    for (int i = 0; i < respLen; ++i) {
+        impPts.append(QPointF(i, imp[static_cast<std::size_t>(i)]));
+        stpPts.append(QPointF(i, stp[static_cast<std::size_t>(i)]));
     }
-    unitCircle->setData(ux, uy);
+    autoRangeY(impPts, yLo, yHi, hasImp);
+    autoRangeY(stpPts, yLo, yHi, hasImp);
+    impulseSeries_->replace(impPts);
+    stepSeries_->replace(stpPts);
+    impulsePane_.axisX->setRange(0.0, static_cast<double>(respLen - 1));
+    const double iPad = std::max(0.05, (yHi - yLo) * 0.12);
+    impulsePane_.axisY->setRange(yLo - iPad, yHi + iPad);
 
-    auto *gPoles = pzPlot_->addGraph();
-    gPoles->setName(QStringLiteral("Poles (x)"));
-    gPoles->setLineStyle(QCPGraph::lsNone);
-    gPoles->setScatterStyle(QCPScatterStyle(QCPScatterStyle::ssCross, QColor(QStringLiteral("#f44747")), 9));
-    QVector<double> px, py;
-    for (const auto &p : quantFilter_.poles) { px.push_back(p.real()); py.push_back(p.imag()); }
-    gPoles->setData(px, py);
-
-    auto *gZeros = pzPlot_->addGraph();
-    gZeros->setName(QStringLiteral("Zeros (o)"));
-    gZeros->setLineStyle(QCPGraph::lsNone);
-    gZeros->setScatterStyle(QCPScatterStyle(QCPScatterStyle::ssCircle, QColor(QStringLiteral("#4ec9b0")), 8));
-    QVector<double> zx, zy;
-    for (const auto &z : quantFilter_.zeros) { zx.push_back(z.real()); zy.push_back(z.imag()); }
-    gZeros->setData(zx, zy);
-
-    pzPlot_->xAxis->setRange(-1.35, 1.35);
-    pzPlot_->yAxis->setRange(-1.35, 1.35);
-    pzPlot_->replot(QCustomPlot::rpQueuedReplot);
+    // 4. Z-Plane Pole-Zero
+    QList<QPointF> pPts, zPts;
+    pPts.reserve(static_cast<qsizetype>(quantFilter_.poles.size()));
+    for (const auto &p : quantFilter_.poles) pPts.append(QPointF(p.real(), p.imag()));
+    zPts.reserve(static_cast<qsizetype>(quantFilter_.zeros.size()));
+    for (const auto &z : quantFilter_.zeros) zPts.append(QPointF(z.real(), z.imag()));
+    polesSeries_->replace(pPts);
+    zerosSeries_->replace(zPts);
+    pzPane_.axisX->setRange(-1.35, 1.35);
+    pzPane_.axisY->setRange(-1.35, 1.35);
 
     // 5. CMSIS-DSP Code & Control Packet Preview
     codeEditor_->setPlainText(QString::fromStdString(dsp::FilterDesigner::generateCmsisCode(quantFilter_)));
@@ -481,82 +640,82 @@ void FilterLabModule::onToggleRemoteBypass(bool bypassed) {
 }
 
 void FilterLabModule::onCompareTick() {
-    if (!comparePlot_->isVisible()) return;
+    if (!mainView_->isVisible() || !comparePane_.view->isVisible()) return;
     const QString rawUri = rawChanCombo_->currentText();
     const QString hwUri = hwFiltChanCombo_->currentText();
     if (rawUri.isEmpty()) return;
 
-    const auto rawPts = dataBus_->snapshot(rawUri, 1200, 6.0);
+    const auto rawPts = dataBus_->snapshot(rawUri, 600, 6.0);
     if (rawPts.size() < 4) return;
 
-    QVector<double> tRaw, yRaw;
+    QList<QPointF> rawList;
     std::vector<double> rawVals;
-    tRaw.reserve(static_cast<qsizetype>(rawPts.size()));
-    yRaw.reserve(static_cast<qsizetype>(rawPts.size()));
+    rawList.reserve(static_cast<qsizetype>(rawPts.size()));
     rawVals.reserve(rawPts.size());
 
     double rawPower = 0.0;
     for (const auto &p : rawPts) {
-        tRaw.push_back(p.timestampSec);
-        yRaw.push_back(p.value);
+        rawList.append(QPointF(p.timestampSec, p.value));
         rawVals.push_back(p.value);
         rawPower += p.value * p.value;
     }
 
     const auto idealOut = dsp::FilterDesigner::applyFilter(quantFilter_, rawVals);
-    QVector<double> yIdeal(idealOut.begin(), idealOut.end());
+    QList<QPointF> idealList;
+    idealList.reserve(static_cast<qsizetype>(idealOut.size()));
+    for (std::size_t i = 0; i < idealOut.size(); ++i) {
+        idealList.append(QPointF(rawPts[i].timestampSec, idealOut[i]));
+    }
 
-    comparePlot_->clearGraphs();
-    auto *gRaw = comparePlot_->addGraph();
-    gRaw->setName(QStringLiteral("Raw (%1)").arg(rawUri));
-    gRaw->setPen(QPen(QColor(QStringLiteral("#4fc1ff")), 1.2));
-    gRaw->setData(tRaw, yRaw, true);
+    cmpRawSeries_->setName(QStringLiteral("Raw (%1)").arg(rawUri.section('/', -1)));
+    cmpRawSeries_->replace(rawList);
 
-    const auto hwPts = hwUri.isEmpty() ? std::vector<SamplePoint>{} : dataBus_->snapshot(hwUri, 1200, 6.0);
-    QVector<double> tHw, yHw;
+    const auto hwPts = hwUri.isEmpty() ? std::vector<SamplePoint>{} : dataBus_->snapshot(hwUri, 600, 6.0);
+    QList<QPointF> hwList;
     double hwPower = 0.0;
+    hwList.reserve(static_cast<qsizetype>(hwPts.size()));
     for (const auto &p : hwPts) {
-        tHw.push_back(p.timestampSec);
-        yHw.push_back(p.value);
+        hwList.append(QPointF(p.timestampSec, p.value));
         hwPower += p.value * p.value;
     }
-    if (!tHw.isEmpty()) {
-        auto *gHw = comparePlot_->addGraph();
-        gHw->setName(QStringLiteral("HW Filtered (%1)").arg(hwUri));
-        gHw->setPen(QPen(QColor(QStringLiteral("#4ec9b0")), 2.0));
-        gHw->setData(tHw, yHw, true);
+    cmpHwSeries_->setName(hwUri.isEmpty() ? QStringLiteral("HW Filtered")
+                                          : QStringLiteral("HW (%1)").arg(hwUri.section('/', -1)));
+    cmpHwSeries_->replace(hwList);
+    cmpHwSeries_->setVisible(!hwList.isEmpty());
+
+    cmpIdealSeries_->replace(overlayIdealCheck_->isChecked() ? idealList : QList<QPointF>{});
+    cmpIdealSeries_->setVisible(overlayIdealCheck_->isChecked());
+
+    double cLo = 0.0, cHi = 1.0;
+    bool hasC = false;
+    autoRangeY(rawList, cLo, cHi, hasC);
+    autoRangeY(hwList, cLo, cHi, hasC);
+    if (overlayIdealCheck_->isChecked()) autoRangeY(idealList, cLo, cHi, hasC);
+    comparePane_.axisX->setRange(rawPts.front().timestampSec, rawPts.back().timestampSec);
+    if (hasC) {
+        const double pad = std::max(0.05, (cHi - cLo) * 0.12);
+        comparePane_.axisY->setRange(cLo - pad, cHi + pad);
     }
 
-    if (overlayIdealCheck_->isChecked()) {
-        auto *gId = comparePlot_->addGraph();
-        gId->setName(QStringLiteral("Host Ideal Reference"));
-        gId->setPen(QPen(QColor(QStringLiteral("#ce9178")), 1.6, Qt::DashLine));
-        gId->setData(tRaw, yIdeal, true);
-    }
-
-    comparePlot_->rescaleAxes();
-    comparePlot_->replot(QCustomPlot::rpQueuedReplot);
-
-    // Residual plot (HW Filtered - Host Ideal or Raw - Host Ideal)
-    residualPlot_->clearGraphs();
-    auto *gRes = residualPlot_->addGraph();
-    gRes->setName(QStringLiteral("Residual"));
-    gRes->setPen(QPen(QColor(QStringLiteral("#c586c0")), 1.5));
-
-    const std::size_t nCmp = !yHw.isEmpty() ? std::min<std::size_t>(static_cast<std::size_t>(yHw.size()), idealOut.size())
-                                            : idealOut.size();
-    QVector<double> tRes(static_cast<qsizetype>(nCmp)), yRes(static_cast<qsizetype>(nCmp));
+    // Residual
+    const std::size_t nCmp = !hwPts.empty() ? std::min(hwPts.size(), idealOut.size()) : idealOut.size();
+    QList<QPointF> resList;
+    resList.reserve(static_cast<qsizetype>(nCmp));
     double errPower = 0.0;
     for (std::size_t i = 0; i < nCmp; ++i) {
-        tRes[static_cast<qsizetype>(i)] = tRaw[static_cast<qsizetype>(i)];
-        const double diff = !yHw.isEmpty() ? (yHw[static_cast<qsizetype>(i)] - idealOut[i])
-                                           : (rawVals[i] - idealOut[i]);
-        yRes[static_cast<qsizetype>(i)] = diff;
+        const double diff = !hwPts.empty() ? (hwPts[i].value - idealOut[i]) : (rawVals[i] - idealOut[i]);
+        resList.append(QPointF(rawPts[i].timestampSec, diff));
         errPower += diff * diff;
     }
-    gRes->setData(tRes, yRes, true);
-    residualPlot_->rescaleAxes();
-    residualPlot_->replot(QCustomPlot::rpQueuedReplot);
+    residualSeries_->replace(resList);
+    residualPane_.axisX->setRange(rawPts.front().timestampSec, rawPts.back().timestampSec);
+    double rLo = -0.1, rHi = 0.1;
+    bool hasR = false;
+    autoRangeY(resList, rLo, rHi, hasR);
+    if (hasR) {
+        const double pad = std::max(0.01, (rHi - rLo) * 0.15);
+        residualPane_.axisY->setRange(rLo - pad, rHi + pad);
+    }
 
     const double rawRms = std::sqrt(rawPower / static_cast<double>(rawPts.size()));
     const double hwRms = hwPts.empty() ? 0.0 : std::sqrt(hwPower / static_cast<double>(hwPts.size()));

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(EmbWorkbench
-    VERSION 0.3.0
+    VERSION 0.4.0
     DESCRIPTION "Multipurpose Embedded Development Workbench"
     LANGUAGES CXX
 )
@@ -19,6 +19,7 @@ find_package(Qt6 6.10 REQUIRED COMPONENTS
     Core
     Gui
     Widgets
+    Charts
     SerialPort
     Network
     PrintSupport
@@ -52,24 +53,6 @@ endif()
 qt_standard_project_setup()
 
 # ---------------------------------------------------------------------------
-# Third-party: QCustomPlot 2.1.1 (compiled from source against Qt 6.10.3)
-# ---------------------------------------------------------------------------
-add_library(qcustomplot STATIC
-    third_party/qcustomplot/qcustomplot.h
-    third_party/qcustomplot/qcustomplot.cpp
-)
-target_include_directories(qcustomplot PUBLIC third_party/qcustomplot)
-target_link_libraries(qcustomplot PUBLIC
-    Qt6::Core
-    Qt6::Gui
-    Qt6::Widgets
-    Qt6::PrintSupport
-)
-target_compile_options(qcustomplot PRIVATE
-    $<$<CXX_COMPILER_ID:GNU,Clang>:-Wno-deprecated-declarations -Wno-unused-parameter>
-)
-
-# ---------------------------------------------------------------------------
 # Pure C++20 DSP Library powered by Eigen 3.4 (GUI-independent, zero Qt deps)
 # ---------------------------------------------------------------------------
 add_library(emb_dsp STATIC
@@ -84,13 +67,15 @@ target_include_directories(emb_dsp PUBLIC src)
 target_link_libraries(emb_dsp PUBLIC Eigen3::Eigen)
 
 # ---------------------------------------------------------------------------
-# Core Library: RingBuffer, DataBus, Control Protocol, Decoders, Transports,
-# MQTT 3.1.1 Client, Network Finder, and Node Flow Engine
+# Core Library: RingBuffer, DataBus, AppSettings, Control Protocol, Decoders,
+# Transports, MQTT 3.1.1 Client, Network Finder, and Node Flow Engine
 # ---------------------------------------------------------------------------
 add_library(emb_core STATIC
     src/core/RingBuffer.h
     src/core/DataBus.h
     src/core/DataBus.cpp
+    src/core/AppSettings.h
+    src/core/AppSettings.cpp
     src/core/ModuleInterface.h
     src/core/EmbeddedControlProtocol.h
     src/core/EmbeddedControlProtocol.cpp
@@ -130,12 +115,14 @@ target_link_libraries(emb_core PUBLIC
 )
 
 # ---------------------------------------------------------------------------
-# GUI Application: Qt Creator-Style Frameless Workbench & Unified Modes
+# GUI Application: Qt Creator-Style Frameless Workbench & Qt6::Charts Modes
 # ---------------------------------------------------------------------------
 qt_add_executable(EmbWorkbench
     src/app/main.cpp
     src/app/ThemeManager.h
     src/app/ThemeManager.cpp
+    src/app/SettingsDialog.h
+    src/app/SettingsDialog.cpp
     src/app/ActivityBar.h
     src/app/ActivityBar.cpp
     src/app/WorkbenchWindow.h
@@ -145,6 +132,8 @@ qt_add_executable(EmbWorkbench
     src/widgets/CodeEditor.cpp
     src/widgets/Highlighter.h
     src/widgets/Highlighter.cpp
+    src/widgets/SmartChartWidget.h
+    src/widgets/SmartChartWidget.cpp
 
     src/views/ConnectChartView.h
     src/views/ConnectChartView.cpp
@@ -175,8 +164,8 @@ target_include_directories(EmbWorkbench PRIVATE src)
 target_link_libraries(EmbWorkbench PRIVATE
     emb_core
     emb_dsp
-    qcustomplot
     Qt6::Widgets
+    Qt6::Charts
     Qt6::Svg
     Qt6::SvgWidgets
     Qt6::OpenGLWidgets
@@ -188,7 +177,6 @@ target_compile_options(EmbWorkbench PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 
 if(WIN32)
     target_sources(EmbWorkbench PRIVATE resources/app.rc)
-    target_compile_definitions(qcustomplot PRIVATE _USE_MATH_DEFINES NOMINMAX)
     target_compile_definitions(emb_dsp PRIVATE _USE_MATH_DEFINES NOMINMAX)
     target_compile_definitions(emb_core PRIVATE _USE_MATH_DEFINES NOMINMAX)
     target_compile_definitions(EmbWorkbench PRIVATE _USE_MATH_DEFINES NOMINMAX)

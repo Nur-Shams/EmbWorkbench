@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/AppSettings.h"
 #include "core/DataBus.h"
 #include "core/ModuleInterface.h"
 #include "dsp/FilterDesign.h"
@@ -16,7 +17,11 @@
 #include <QTimer>
 #include <QWidget>
 
-class QCustomPlot;
+#include <QtCharts/QChart>
+#include <QtCharts/QChartView>
+#include <QtCharts/QLineSeries>
+#include <QtCharts/QScatterSeries>
+#include <QtCharts/QValueAxis>
 
 namespace emb {
 
@@ -24,7 +29,10 @@ class FilterLabModule : public QObject, public IWorkbenchModule {
     Q_OBJECT
 
 public:
-    explicit FilterLabModule(DataBus *dataBus, TransportManager *transportMgr, QWidget *parent = nullptr);
+    explicit FilterLabModule(DataBus *dataBus,
+                             TransportManager *transportMgr,
+                             AppSettings *settings = nullptr,
+                             QWidget *parent = nullptr);
 
     QString id() const override { return QStringLiteral("filter_lab"); }
     QString title() const override { return QStringLiteral("FIR & IIR Filter Lab"); }
@@ -36,6 +44,7 @@ public:
 
 public slots:
     void applyTheme(bool isDark);
+    void applySettings();
     void refreshSessionsAndChannels();
 
 private slots:
@@ -45,10 +54,23 @@ private slots:
     void onCompareTick();
 
 private:
-    void stylePlot(QCustomPlot *plot, bool isDark);
+    struct ChartPane {
+        QChart *chart = nullptr;
+        QChartView *view = nullptr;
+        QValueAxis *axisX = nullptr;
+        QValueAxis *axisY = nullptr;
+        QValueAxis *axisY2 = nullptr;
+    };
+
+    ChartPane createChartPane(QWidget *parent,
+                              const QString &xLabel,
+                              const QString &yLabel,
+                              const QString &y2Label = {});
+    void styleChartPane(ChartPane &pane, bool isDark);
 
     DataBus *dataBus_;
     TransportManager *transportMgr_;
+    AppSettings *settings_ = nullptr;
     QWidget *sideBar_ = nullptr;
     QWidget *mainView_ = nullptr;
 
@@ -69,19 +91,37 @@ private:
     QComboBox *protoFormatCombo_ = nullptr;
     QPushButton *bypassBtn_ = nullptr;
 
-    // Tab 1: Filter Response Plots
-    QCustomPlot *magPlot_ = nullptr;
-    QCustomPlot *phasePlot_ = nullptr;
-    QCustomPlot *impulsePlot_ = nullptr;
-    QCustomPlot *pzPlot_ = nullptr;
+    // Tab 1: Filter Response Charts (Qt Charts)
+    ChartPane magPane_;
+    QLineSeries *magIdealSeries_ = nullptr;
+    QLineSeries *magQuantSeries_ = nullptr;
+
+    ChartPane phasePane_;
+    QLineSeries *phaseSeries_ = nullptr;
+    QLineSeries *gdSeries_ = nullptr;
+
+    ChartPane impulsePane_;
+    QLineSeries *impulseSeries_ = nullptr;
+    QLineSeries *stepSeries_ = nullptr;
+
+    ChartPane pzPane_;
+    QLineSeries *unitCircleSeries_ = nullptr;
+    QScatterSeries *polesSeries_ = nullptr;
+    QScatterSeries *zerosSeries_ = nullptr;
 
     // Tab 2: Raw vs Hardware Filtered Compare
     QComboBox *rawChanCombo_ = nullptr;
     QComboBox *hwFiltChanCombo_ = nullptr;
     QCheckBox *overlayIdealCheck_ = nullptr;
     QLabel *compareStatsLabel_ = nullptr;
-    QCustomPlot *comparePlot_ = nullptr;
-    QCustomPlot *residualPlot_ = nullptr;
+
+    ChartPane comparePane_;
+    QLineSeries *cmpRawSeries_ = nullptr;
+    QLineSeries *cmpHwSeries_ = nullptr;
+    QLineSeries *cmpIdealSeries_ = nullptr;
+
+    ChartPane residualPane_;
+    QLineSeries *residualSeries_ = nullptr;
 
     // Tab 3: Code & Protocol Export
     CodeEditor *codeEditor_ = nullptr;

@@ -1,12 +1,12 @@
 #include "views/ChartView.h"
 
-#include "qcustomplot.h"
-
 #include <QFile>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QLabel>
 #include <QScrollArea>
 #include <QTextStream>
 #include <QVBoxLayout>
@@ -14,9 +14,9 @@
 
 namespace emb {
 
-ChartModule::ChartModule(DataBus *dataBus, QWidget *parent)
-    : QObject(parent), dataBus_(dataBus) {
-    // ---- Side Bar: Scrollable Channels + Trigger + Math + Export ----
+ChartModule::ChartModule(DataBus *dataBus, AppSettings *settings, QWidget *parent)
+    : QObject(parent), dataBus_(dataBus), settings_(settings) {
+    // ---- Side Bar ----
     auto *sbScroll = new QScrollArea(parent);
     sbScroll->setWidgetResizable(true);
     sbScroll->setFrameShape(QFrame::NoFrame);
@@ -26,22 +26,32 @@ ChartModule::ChartModule(DataBus *dataBus, QWidget *parent)
     sbLayout->setSpacing(6);
 
     auto *sbTitle = new QLabel(QStringLiteral("DATABUS CHANNELS"), sbInner);
-    sbTitle->setStyleSheet(QStringLiteral("font-size: 11px; font-weight: 600; color: #9e9e9e;"));
+    sbTitle->setStyleSheet(QStringLiteral("font-size: 8pt; font-weight: 600; color: #9ea4b0;"));
     sbLayout->addWidget(sbTitle);
 
     channelList_ = new QListWidget(sbInner);
-    channelList_->setMinimumHeight(140);
+    channelList_->setMinimumHeight(110);
     sbLayout->addWidget(channelList_, 1);
 
-    // Display Mode
-    auto *modeGroup = new QGroupBox(QStringLiteral("Plot Mode && Window"), sbInner);
+    // Chart Layout & Plot Mode
+    auto *modeGroup = new QGroupBox(QStringLiteral("Chart Array && Mode"), sbInner);
     auto *modeForm = new QFormLayout(modeGroup);
-    modeForm->setSpacing(6);
+    modeForm->setSpacing(4);
+
+    chartArrayCombo_ = new QComboBox(modeGroup);
+    chartArrayCombo_->addItems({
+        QStringLiteral("1 Chart (Single)"),
+        QStringLiteral("2 Charts — Horizontal"),
+        QStringLiteral("2 Charts — Vertical"),
+        QStringLiteral("3 Charts — Horizontal"),
+        QStringLiteral("4 Charts — Grid (2x2)"),
+        QStringLiteral("4 Charts — Horizontal (1x4)")
+    });
+    modeForm->addRow(QStringLiteral("Array:"), chartArrayCombo_);
 
     modeCombo_ = new QComboBox(modeGroup);
     modeCombo_->addItems({QStringLiteral("Rolling Strip Chart"),
-                          QStringLiteral("Triggered Oscilloscope"),
-                          QStringLiteral("X-Y Phase Plot (Ch0 vs Ch1)")});
+                          QStringLiteral("Triggered Oscilloscope")});
     modeForm->addRow(QStringLiteral("Mode:"), modeCombo_);
 
     windowCombo_ = new QComboBox(modeGroup);
@@ -49,22 +59,19 @@ ChartModule::ChartModule(DataBus *dataBus, QWidget *parent)
     windowCombo_->addItem(QStringLiteral("5 sec"), 5.0);
     windowCombo_->addItem(QStringLiteral("10 sec"), 10.0);
     windowCombo_->addItem(QStringLiteral("30 sec"), 30.0);
-    windowCombo_->addItem(QStringLiteral("All Buffered"), 0.0);
+    windowCombo_->addItem(QStringLiteral("All / Static"), 0.0);
     windowCombo_->setCurrentIndex(2);
     modeForm->addRow(QStringLiteral("Window:"), windowCombo_);
 
     autoScaleYCheck_ = new QCheckBox(QStringLiteral("Auto-scale Y Axis"), modeGroup);
     autoScaleYCheck_->setChecked(true);
     modeForm->addRow(autoScaleYCheck_);
-
-    cursorsCheck_ = new QCheckBox(QStringLiteral("A/B Cursors (Click Plot)"), modeGroup);
-    modeForm->addRow(cursorsCheck_);
     sbLayout->addWidget(modeGroup);
 
     // Oscilloscope Trigger
     auto *trigGroup = new QGroupBox(QStringLiteral("Oscilloscope Trigger"), sbInner);
     auto *trigForm = new QFormLayout(trigGroup);
-    trigForm->setSpacing(5);
+    trigForm->setSpacing(4);
     triggerChanCombo_ = new QComboBox(trigGroup);
     triggerEdgeCombo_ = new QComboBox(trigGroup);
     triggerEdgeCombo_->addItems({QStringLiteral("Rising Edge"), QStringLiteral("Falling Edge")});
@@ -80,7 +87,7 @@ ChartModule::ChartModule(DataBus *dataBus, QWidget *parent)
     // Math Channels
     auto *mathGroup = new QGroupBox(QStringLiteral("Math Channel"), sbInner);
     auto *mathLayout = new QVBoxLayout(mathGroup);
-    mathLayout->setSpacing(5);
+    mathLayout->setSpacing(4);
     mathACombo_ = new QComboBox(mathGroup);
     mathOpCombo_ = new QComboBox(mathGroup);
     mathOpCombo_->addItems({QStringLiteral("A - B (Residual)"), QStringLiteral("A + B"),
@@ -94,8 +101,12 @@ ChartModule::ChartModule(DataBus *dataBus, QWidget *parent)
     mathLayout->addWidget(addMathBtn);
     sbLayout->addWidget(mathGroup);
 
-    // Actions
+    // Actions (including Load Stored CSV for static visualization!)
+    auto *loadFileBtn = new QPushButton(QStringLiteral("Load CSV / Data File..."), sbInner);
+    sbLayout->addWidget(loadFileBtn);
+
     auto *actRow = new QHBoxLayout();
+    actRow->setSpacing(4);
     pauseBtn_ = new QPushButton(QStringLiteral("Pause"), sbInner);
     pauseBtn_->setCheckable(true);
     pauseBtn_->setProperty("secondary", true);
@@ -106,6 +117,7 @@ ChartModule::ChartModule(DataBus *dataBus, QWidget *parent)
     sbLayout->addLayout(actRow);
 
     auto *exportRow = new QHBoxLayout();
+    exportRow->setSpacing(4);
     auto *pngBtn = new QPushButton(QStringLiteral("Save PNG"), sbInner);
     pngBtn->setProperty("secondary", true);
     auto *csvBtn = new QPushButton(QStringLiteral("Export CSV"), sbInner);
@@ -117,86 +129,27 @@ ChartModule::ChartModule(DataBus *dataBus, QWidget *parent)
     sbScroll->setWidget(sbInner);
     sideBar_ = sbScroll;
 
-    // ---- Main Workspace: Real-Time QCustomPlot ----
+    // ---- Main Workspace: Multi-Chart Grid (up to 4 QChart SmartChartWidgets) ----
     mainView_ = new QWidget(parent);
     auto *mainLayout = new QVBoxLayout(mainView_);
-    mainLayout->setContentsMargins(8, 8, 8, 8);
-    mainLayout->setSpacing(6);
+    mainLayout->setContentsMargins(4, 4, 4, 4);
+    mainLayout->setSpacing(4);
 
-    auto *topInfo = new QHBoxLayout();
-    auto *titleLbl = new QLabel(QStringLiteral("Universal Multi-Interface Plotter & Oscilloscope"), mainView_);
-    titleLbl->setStyleSheet(QStringLiteral("font-weight: 600;"));
-    deltaReadout_ = new QLabel(QString(), mainView_);
-    deltaReadout_->setStyleSheet(QStringLiteral("color: #4ec9b0; font-weight: 600;"));
-    cursorReadout_ = new QLabel(QStringLiteral("Cursor: —"), mainView_);
-    cursorReadout_->setStyleSheet(QStringLiteral("color: #9e9e9e;"));
-    topInfo->addWidget(titleLbl);
-    topInfo->addSpacing(16);
-    topInfo->addWidget(deltaReadout_);
-    topInfo->addStretch();
-    topInfo->addWidget(cursorReadout_);
-    mainLayout->addLayout(topInfo);
+    chartsGrid_ = new QGridLayout();
+    chartsGrid_->setContentsMargins(0, 0, 0, 0);
+    chartsGrid_->setSpacing(4);
+    mainLayout->addLayout(chartsGrid_, 1);
 
-    plot_ = new QCustomPlot(mainView_);
-    plot_->setInteractions(QCP::iRangeDrag | QCP::iRangeZoom | QCP::iSelectPlottables);
-    plot_->setPlottingHint(QCP::phFastPolylines, true);
-    plot_->setPlottingHint(QCP::phCacheLabels, true);
-    plot_->setNotAntialiasedElements(QCP::aePlottables | QCP::aeGrid | QCP::aeSubGrid);
-    plot_->setNoAntialiasingOnDrag(true);
-    plot_->legend->setVisible(true);
-    plot_->xAxis->setLabel(QStringLiteral("Time (s)"));
-    plot_->yAxis->setLabel(QStringLiteral("Amplitude"));
-    mainLayout->addWidget(plot_, 1);
+    for (int i = 0; i < 4; ++i) {
+        charts_[static_cast<std::size_t>(i)] = new SmartChartWidget(i, dataBus_, mainView_);
+        charts_[static_cast<std::size_t>(i)]->setAutoAcceptChannels(i == 0);
+    }
+    rebuildChartGrid(0);
 
-    xyCurve_ = new QCPCurve(plot_->xAxis, plot_->yAxis);
-    xyCurve_->setName(QStringLiteral("X-Y Trajectory"));
-    xyCurve_->setPen(QPen(QColor(QStringLiteral("#4fc1ff")), 1.6));
-    xyCurve_->setVisible(false);
-
-    cursorLineA_ = new QCPItemStraightLine(plot_);
-    cursorLineA_->setPen(QPen(QColor(QStringLiteral("#dcdcaa")), 1.3, Qt::DashLine));
-    cursorLineA_->setVisible(false);
-
-    cursorLineB_ = new QCPItemStraightLine(plot_);
-    cursorLineB_->setPen(QPen(QColor(QStringLiteral("#c586c0")), 1.3, Qt::DashLine));
-    cursorLineB_->setVisible(false);
-
-    setupPlotStyling(true);
-
-    connect(plot_, &QCustomPlot::mouseMove, this, [this](QMouseEvent *ev) {
-        const double x = plot_->xAxis->pixelToCoord(ev->position().x());
-        const double y = plot_->yAxis->pixelToCoord(ev->position().y());
-        cursorReadout_->setText(QStringLiteral("x = %1   |   y = %2").arg(x, 0, 'f', 3).arg(y, 0, 'f', 4));
-    });
-
-    connect(plot_, &QCustomPlot::mousePress, this, [this](QMouseEvent *ev) {
-        if (!cursorsCheck_->isChecked() || ev->button() != Qt::LeftButton) return;
-        const double x = plot_->xAxis->pixelToCoord(ev->position().x());
-        if (!nextClickSetsB_) {
-            cursorAX_ = x;
-            cursorLineA_->point1->setCoords(x, 0.0);
-            cursorLineA_->point2->setCoords(x, 1.0);
-            cursorLineA_->setVisible(true);
-        } else {
-            cursorBX_ = x;
-            cursorLineB_->point1->setCoords(x, 0.0);
-            cursorLineB_->point2->setCoords(x, 1.0);
-            cursorLineB_->setVisible(true);
-        }
-        nextClickSetsB_ = !nextClickSetsB_;
-        updateCursorsReadout();
-        plot_->replot(QCustomPlot::rpQueuedReplot);
-    });
-
-    connect(cursorsCheck_, &QCheckBox::toggled, this, [this](bool on) {
-        cursorLineA_->setVisible(on && cursorAX_ != 0.0);
-        cursorLineB_->setVisible(on && cursorBX_ != 0.0);
-        if (!on) deltaReadout_->clear();
-        else updateCursorsReadout();
-        plot_->replot(QCustomPlot::rpQueuedReplot);
-    });
-
+    // Signals
+    connect(chartArrayCombo_, &QComboBox::currentIndexChanged, this, &ChartModule::onLayoutModeChanged);
     connect(clearBtn, &QPushButton::clicked, this, &ChartModule::onClearPlot);
+    connect(loadFileBtn, &QPushButton::clicked, this, &ChartModule::onLoadStaticFile);
     connect(pngBtn, &QPushButton::clicked, this, &ChartModule::onExportPng);
     connect(csvBtn, &QPushButton::clicked, this, &ChartModule::onExportCsv);
     connect(addMathBtn, &QPushButton::clicked, this, &ChartModule::onAddMathChannel);
@@ -204,8 +157,17 @@ ChartModule::ChartModule(DataBus *dataBus, QWidget *parent)
         pauseBtn_->setText(paused ? QStringLiteral("Resume") : QStringLiteral("Pause"));
     });
 
+    connect(channelList_, &QListWidget::itemChanged, this, [this](QListWidgetItem *item) {
+        if (!item) return;
+        const QString uri = item->data(Qt::UserRole).toString();
+        charts_[0]->bindChannel(uri, item->checkState() == Qt::Checked);
+    });
+
     connect(dataBus_, &DataBus::channelAdded, this, &ChartModule::onChannelAdded);
     connect(dataBus_, &DataBus::channelsCleared, this, &ChartModule::onChannelsCleared);
+    if (settings_) {
+        connect(settings_, &AppSettings::settingsChanged, this, &ChartModule::applySettings);
+    }
 
     for (const QString &uri : dataBus_->channelUris()) {
         onChannelAdded(uri);
@@ -213,8 +175,10 @@ ChartModule::ChartModule(DataBus *dataBus, QWidget *parent)
 
     renderTimer_ = new QTimer(this);
     renderTimer_->setTimerType(Qt::PreciseTimer);
-    renderTimer_->setInterval(16); // Smooth 60 FPS UI render loop
     connect(renderTimer_, &QTimer::timeout, this, &ChartModule::onRenderTick);
+
+    applyTheme(true);
+    applySettings();
     renderTimer_->start();
 }
 
@@ -226,53 +190,79 @@ QString ChartModule::iconSvg() const {
         "</svg>");
 }
 
-QColor ChartModule::colorForIndex(int index) const {
-    static const QList<QColor> palette = {
-        QColor(QStringLiteral("#4fc1ff")),
-        QColor(QStringLiteral("#4ec9b0")),
-        QColor(QStringLiteral("#ce9178")),
-        QColor(QStringLiteral("#c586c0")),
-        QColor(QStringLiteral("#dcdcaa")),
-        QColor(QStringLiteral("#f44747")),
-        QColor(QStringLiteral("#9cdcfe")),
-        QColor(QStringLiteral("#b5cea8"))
-    };
-    return palette.at(index % palette.size());
+void ChartModule::rebuildChartGrid(int layoutIndex) {
+    for (int i = 0; i < 4; ++i) {
+        chartsGrid_->removeWidget(charts_[static_cast<std::size_t>(i)]);
+        charts_[static_cast<std::size_t>(i)]->hide();
+    }
+
+    switch (layoutIndex) {
+    case 1: // 2 Horizontal (1x2)
+        activeChartCount_ = 2;
+        chartsGrid_->addWidget(charts_[0], 0, 0);
+        chartsGrid_->addWidget(charts_[1], 0, 1);
+        break;
+    case 2: // 2 Vertical (2x1)
+        activeChartCount_ = 2;
+        chartsGrid_->addWidget(charts_[0], 0, 0);
+        chartsGrid_->addWidget(charts_[1], 1, 0);
+        break;
+    case 3: // 3 Horizontal (1x3)
+        activeChartCount_ = 3;
+        chartsGrid_->addWidget(charts_[0], 0, 0);
+        chartsGrid_->addWidget(charts_[1], 0, 1);
+        chartsGrid_->addWidget(charts_[2], 0, 2);
+        break;
+    case 4: // 4 Grid (2x2)
+        activeChartCount_ = 4;
+        chartsGrid_->addWidget(charts_[0], 0, 0);
+        chartsGrid_->addWidget(charts_[1], 0, 1);
+        chartsGrid_->addWidget(charts_[2], 1, 0);
+        chartsGrid_->addWidget(charts_[3], 1, 1);
+        break;
+    case 5: // 4 Horizontal (1x4)
+        activeChartCount_ = 4;
+        for (int i = 0; i < 4; ++i) chartsGrid_->addWidget(charts_[static_cast<std::size_t>(i)], 0, i);
+        break;
+    case 0:
+    default: // Single
+        activeChartCount_ = 1;
+        chartsGrid_->addWidget(charts_[0], 0, 0);
+        break;
+    }
+
+    const QStringList uris = dataBus_->channelUris();
+    for (int i = 0; i < activeChartCount_; ++i) {
+        auto *w = charts_[static_cast<std::size_t>(i)];
+        w->show();
+        w->refreshChannelMenu();
+        // Auto-seed secondary charts with distinct available channels if they have none yet
+        if (i > 0 && i < uris.size()) {
+            w->bindChannel(uris[i], true);
+        }
+    }
 }
 
-void ChartModule::setupPlotStyling(bool isDark) {
-    isDarkTheme_ = isDark;
-    const QColor bg = isDark ? QColor(QStringLiteral("#1e1e1e")) : QColor(QStringLiteral("#ffffff"));
-    const QColor fg = isDark ? QColor(QStringLiteral("#d4d4d4")) : QColor(QStringLiteral("#333333"));
-    const QColor grid = isDark ? QColor(QStringLiteral("#333333")) : QColor(QStringLiteral("#e5e5e5"));
-    const QColor subGrid = isDark ? QColor(QStringLiteral("#262626")) : QColor(QStringLiteral("#f2f2f2"));
-
-    plot_->setBackground(QBrush(bg));
-    plot_->axisRect()->setBackground(QBrush(bg));
-
-    auto styleAxis = [&](QCPAxis *axis) {
-        axis->setBasePen(QPen(fg, 1));
-        axis->setTickPen(QPen(fg, 1));
-        axis->setSubTickPen(QPen(grid, 1));
-        axis->setTickLabelColor(fg);
-        axis->setLabelColor(fg);
-        axis->grid()->setPen(QPen(grid, 1, Qt::SolidLine));
-        axis->grid()->setSubGridPen(QPen(subGrid, 1, Qt::DotLine));
-        axis->grid()->setSubGridVisible(true);
-    };
-    styleAxis(plot_->xAxis);
-    styleAxis(plot_->yAxis);
-    styleAxis(plot_->xAxis2);
-    styleAxis(plot_->yAxis2);
-
-    plot_->legend->setBrush(QBrush(isDark ? QColor(37, 37, 38, 220) : QColor(255, 255, 255, 220)));
-    plot_->legend->setBorderPen(QPen(grid));
-    plot_->legend->setTextColor(fg);
-    plot_->replot(QCustomPlot::rpQueuedReplot);
+void ChartModule::onLayoutModeChanged(int index) {
+    rebuildChartGrid(index);
 }
 
 void ChartModule::applyTheme(bool isDark) {
-    setupPlotStyling(isDark);
+    isDarkTheme_ = isDark;
+    for (auto *w : charts_) {
+        if (w) w->applyTheme(isDark);
+    }
+}
+
+void ChartModule::applySettings() {
+    if (!settings_) return;
+    for (auto *w : charts_) {
+        if (w) w->applyRenderSettings(settings_->chartAntialiasing(), settings_->chartOpenGl());
+    }
+    const int intervalMs = qMax(8, 1000 / std::max(15, settings_->chartTargetFps()));
+    if (renderTimer_) {
+        renderTimer_->setInterval(intervalMs);
+    }
 }
 
 void ChartModule::updateChannelCombos() {
@@ -290,34 +280,27 @@ void ChartModule::updateChannelCombos() {
 }
 
 void ChartModule::onChannelAdded(const QString &uri) {
-    if (graphs_.contains(uri)) return;
-
-    const QColor col = colorForIndex(colorCounter_++);
-    QCPGraph *graph = plot_->addGraph();
-    graph->setName(uri);
-    graph->setPen(QPen(col, 1.5));
-    graph->setAdaptiveSampling(true);
-    graphs_.insert(uri, graph);
-
-    auto *item = new QListWidgetItem(uri, channelList_);
-    item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
-    item->setCheckState(Qt::Checked);
-    item->setForeground(QBrush(col));
-    item->setData(Qt::UserRole, uri);
-    channelItems_.insert(uri, item);
-
+    if (!channelItems_.contains(uri)) {
+        auto *item = new QListWidgetItem(uri, channelList_);
+        item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
+        item->setCheckState(Qt::Checked);
+        item->setData(Qt::UserRole, uri);
+        channelItems_.insert(uri, item);
+    }
+    for (auto *w : charts_) {
+        if (w) w->refreshChannelMenu();
+    }
     updateChannelCombos();
 }
 
 void ChartModule::onChannelsCleared() {
-    plot_->clearGraphs();
-    graphs_.clear();
     channelList_->clear();
     channelItems_.clear();
     mathChannels_.clear();
-    colorCounter_ = 0;
+    for (auto *w : charts_) {
+        if (w) w->clearAssignedChannels();
+    }
     updateChannelCombos();
-    plot_->replot(QCustomPlot::rpQueuedReplot);
 }
 
 void ChartModule::onAddMathChannel() {
@@ -348,71 +331,32 @@ void ChartModule::evaluateMathChannels() {
     }
 }
 
-void ChartModule::updateCursorsReadout() {
-    if (!cursorsCheck_->isChecked()) return;
-    if (cursorLineA_->visible() && cursorLineB_->visible()) {
-        const double dt = std::abs(cursorBX_ - cursorAX_);
-        const double freq = (dt > 1e-9) ? (1.0 / dt) : 0.0;
-        deltaReadout_->setText(QStringLiteral("Δt = %1 s  |  f = %2 Hz")
-                                   .arg(dt, 0, 'f', 4)
-                                   .arg(freq, 0, 'f', 2));
-    } else if (cursorLineA_->visible()) {
-        deltaReadout_->setText(QStringLiteral("Cursor A = %1 s (click for B)").arg(cursorAX_, 0, 'f', 4));
-    }
-}
-
 void ChartModule::onRenderTick() {
-    if (pauseBtn_->isChecked() || graphs_.isEmpty()) return;
-
+    if (pauseBtn_->isChecked()) return;
     evaluateMathChannels();
-    if (!plot_->isVisible()) return;
+    if (!mainView_->isVisible()) return;
 
-    const int mode = modeCombo_->currentIndex();
-    const double windowSec = windowCombo_->currentData().toDouble();
-
-    // ---- X-Y Phase Mode ----
-    if (mode == 2) {
-        QStringList checkedUris;
+    const bool updateSidebarText = ((++sidebarUpdateDivider_ % 12) == 0);
+    if (updateSidebarText && channelList_->isVisible()) {
         for (auto it = channelItems_.constBegin(); it != channelItems_.constEnd(); ++it) {
-            if (it.value()->checkState() == Qt::Checked) checkedUris.append(it.key());
+            const auto st = dataBus_->channelStats(it.key());
+            it.value()->setText(QStringLiteral("%1\n  %2  (%3 Hz)")
+                                    .arg(it.key())
+                                    .arg(st.latestValue, 0, 'f', 3)
+                                    .arg(st.sampleRateHz, 0, 'f', 0));
         }
-        for (auto *g : graphs_) g->setVisible(false);
-        xyCurve_->setVisible(true);
-
-        if (checkedUris.size() >= 2) {
-            const auto ptsX = dataBus_->snapshot(checkedUris[0], 1500, windowSec > 0 ? windowSec : 10.0);
-            const auto ptsY = dataBus_->snapshot(checkedUris[1], 1500, windowSec > 0 ? windowSec : 10.0);
-            const std::size_t n = std::min(ptsX.size(), ptsY.size());
-            QVector<double> xs, ys;
-            xs.reserve(static_cast<qsizetype>(n));
-            ys.reserve(static_cast<qsizetype>(n));
-            for (std::size_t i = 0; i < n; ++i) {
-                xs.push_back(ptsX[i].value);
-                ys.push_back(ptsY[i].value);
-            }
-            xyCurve_->setData(xs, ys);
-            plot_->xAxis->setLabel(checkedUris[0]);
-            plot_->yAxis->setLabel(checkedUris[1]);
-            if (autoScaleYCheck_->isChecked() && n > 0) {
-                plot_->rescaleAxes();
-            }
-        }
-        plot_->replot(QCustomPlot::rpQueuedReplot);
-        return;
     }
 
-    xyCurve_->setVisible(false);
-    plot_->xAxis->setLabel(mode == 1 ? QStringLiteral("Trigger Offset (s)") : QStringLiteral("Time (s)"));
-    plot_->yAxis->setLabel(QStringLiteral("Amplitude"));
-
-    // ---- Triggered Oscilloscope Mode: find most recent trigger crossing ----
+    const bool triggered = (modeCombo_->currentIndex() == 1);
+    const double windowSec = windowCombo_->currentData().toDouble();
     double triggerTime = 0.0;
     bool triggerFound = false;
-    if (mode == 1) {
+
+    if (triggered) {
         const QString trigUri = triggerChanCombo_->currentText();
         const double level = triggerLevelSpin_->value();
         const bool rising = (triggerEdgeCombo_->currentIndex() == 0);
-        const auto tPts = dataBus_->snapshot(trigUri, 2000, windowSec > 0 ? windowSec : 5.0);
+        const auto tPts = dataBus_->snapshot(trigUri, 1500, windowSec > 0 ? windowSec : 5.0);
         if (tPts.size() >= 2) {
             for (std::size_t i = tPts.size() - 1; i >= 1; --i) {
                 const double y0 = tPts[i - 1].value;
@@ -428,83 +372,107 @@ void ChartModule::onRenderTick() {
         }
     }
 
-    double latestX = -1.0;
-    double earliestX = 1e30;
-    double minY = 1e30;
-    double maxY = -1e30;
-    bool hasAnyPoint = false;
+    for (int i = 0; i < activeChartCount_; ++i) {
+        charts_[static_cast<std::size_t>(i)]->updateData(
+            windowSec, autoScaleYCheck_->isChecked(), triggered, triggerTime, triggerFound);
+    }
+}
 
-    const bool updateSidebarText = ((++sidebarUpdateDivider_ % 12) == 0);
-    const std::size_t maxSnapPts = static_cast<std::size_t>(qBound(300, plot_->width() * 2, 1600));
+void ChartModule::onLoadStaticFile() {
+    const QString path = QFileDialog::getOpenFileName(
+        mainView_, QStringLiteral("Load Stored CSV / Telemetry Data for Static Visualization"),
+        QString(), QStringLiteral("Data Files (*.csv *.txt);;All Files (*)"));
+    if (path.isEmpty()) return;
 
-    for (auto it = graphs_.constBegin(); it != graphs_.constEnd(); ++it) {
-        const QString &uri = it.key();
-        QCPGraph *graph = it.value();
-        QListWidgetItem *item = channelItems_.value(uri);
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return;
 
-        const bool visible = item && item->checkState() == Qt::Checked;
-        graph->setVisible(visible);
+    const QString baseName = QFileInfo(path).baseName();
+    QTextStream in(&file);
+    QStringList lines;
+    while (!in.atEnd()) {
+        const QString ln = in.readLine().trimmed();
+        if (!ln.isEmpty()) lines.append(ln);
+    }
+    if (lines.isEmpty()) return;
 
-        if (updateSidebarText && item && channelList_->isVisible()) {
-            const auto st = dataBus_->channelStats(uri);
-            item->setText(QStringLiteral("%1\n  %2  (%3 Hz)")
-                              .arg(uri)
-                              .arg(st.latestValue, 0, 'f', 3)
-                              .arg(st.sampleRateHz, 0, 'f', 0));
+    const QString first = lines.first();
+    const bool isEmbCsv = first.startsWith(QStringLiteral("channel,"), Qt::CaseInsensitive);
+    QHash<QString, std::vector<SamplePoint>> loaded;
+
+    if (isEmbCsv) {
+        for (int i = 1; i < lines.size(); ++i) {
+            const QStringList cols = lines[i].split(QLatin1Char(','));
+            if (cols.size() < 3) continue;
+            bool okT = false, okV = false;
+            const double t = cols[1].toDouble(&okT);
+            const double v = cols[2].toDouble(&okV);
+            if (okT && okV) {
+                const QString uri = QStringLiteral("file://%1/%2").arg(baseName, cols[0].section("://", -1));
+                loaded[uri].push_back({t, v});
+            }
         }
-
-        if (!visible) continue;
-
-        const auto pts = dataBus_->snapshot(uri, maxSnapPts, windowSec);
-        if (pts.empty()) continue;
-
-        QVector<double> xs, ys;
-        xs.reserve(static_cast<qsizetype>(pts.size()));
-        ys.reserve(static_cast<qsizetype>(pts.size()));
-        for (const auto &p : pts) {
-            const double xVal = (mode == 1 && triggerFound) ? (p.timestampSec - triggerTime) : p.timestampSec;
-            xs.push_back(xVal);
-            ys.push_back(p.value);
-            if (xVal > latestX) latestX = xVal;
-            if (xVal < earliestX) earliestX = xVal;
-            if (p.value < minY) minY = p.value;
-            if (p.value > maxY) maxY = p.value;
+    } else {
+        // Generic multi-column CSV/TSV: optional header row, col 0 = time or index, cols 1..N = channels
+        QStringList headers;
+        int startRow = 0;
+        const QStringList firstCols = first.split(QRegularExpression(QStringLiteral("[,;\\t\\s]+")), Qt::SkipEmptyParts);
+        bool firstIsNum = false;
+        if (!firstCols.isEmpty()) firstCols[0].toDouble(&firstIsNum);
+        if (!firstIsNum) {
+            headers = firstCols;
+            startRow = 1;
         }
-        graph->setData(xs, ys, true);
-        hasAnyPoint = true;
+        int sampleIdx = 0;
+        for (int r = startRow; r < lines.size(); ++r) {
+            const QStringList cols = lines[r].split(QRegularExpression(QStringLiteral("[,;\\t\\s]+")), Qt::SkipEmptyParts);
+            if (cols.isEmpty()) continue;
+            bool ok0 = false;
+            const double c0 = cols[0].toDouble(&ok0);
+            if (!ok0) continue;
+
+            if (cols.size() == 1) {
+                const QString ch = QStringLiteral("file://%1/%2")
+                                       .arg(baseName, headers.isEmpty() ? QStringLiteral("ch0") : headers[0]);
+                loaded[ch].push_back({static_cast<double>(sampleIdx++), c0});
+            } else {
+                for (int c = 1; c < cols.size(); ++c) {
+                    bool okV = false;
+                    const double v = cols[c].toDouble(&okV);
+                    if (!okV) continue;
+                    const QString colName = (c < headers.size()) ? headers[c] : QStringLiteral("ch%1").arg(c - 1);
+                    loaded[QStringLiteral("file://%1/%2").arg(baseName, colName)].push_back({c0, v});
+                }
+            }
+        }
     }
 
-    if (hasAnyPoint) {
-        if (mode == 1 && triggerFound) {
-            const double span = (windowSec > 0.0) ? std::min(windowSec, 2.0) : 1.0;
-            plot_->xAxis->setRange(-span * 0.5, span * 0.5);
-        } else if (windowSec > 0.0) {
-            plot_->xAxis->setRange(std::max(0.0, latestX - windowSec), std::max(windowSec, latestX));
-        } else if (latestX > earliestX) {
-            plot_->xAxis->setRange(earliestX, latestX);
-        }
+    if (loaded.isEmpty()) return;
 
-        if (autoScaleYCheck_->isChecked() && maxY >= minY) {
-            const double pad = std::max(0.1, (maxY - minY) * 0.12);
-            plot_->yAxis->setRange(minY - pad, maxY + pad);
-        }
+    windowCombo_->setCurrentIndex(4); // Switch to "All / Static"
+    charts_[0]->clearAssignedChannels();
+    for (auto it = loaded.constBegin(); it != loaded.constEnd(); ++it) {
+        dataBus_->clearChannelData(it.key());
+        dataBus_->publishBatch(it.key(), it.value());
+        charts_[0]->bindChannel(it.key(), true);
     }
-
-    plot_->replot(QCustomPlot::rpQueuedReplot);
+    onRenderTick();
 }
 
 void ChartModule::onClearPlot() {
     dataBus_->clearAllData();
-    for (auto *g : graphs_) g->data()->clear();
-    xyCurve_->data()->clear();
-    plot_->replot(QCustomPlot::rpQueuedReplot);
+    for (auto *w : charts_) {
+        if (w) w->updateData(0.0, true, false, 0.0, false);
+    }
 }
 
 void ChartModule::onExportPng() {
     const QString path = QFileDialog::getSaveFileName(
-        mainView_, QStringLiteral("Export Chart Image"), QStringLiteral("chart.png"),
+        mainView_, QStringLiteral("Export Chart 1 Image"), QStringLiteral("chart.png"),
         QStringLiteral("PNG Image (*.png)"));
-    if (!path.isEmpty()) plot_->savePng(path, 1600, 900);
+    if (!path.isEmpty()) {
+        charts_[0]->savePng(path);
+    }
 }
 
 void ChartModule::onExportCsv() {

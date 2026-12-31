@@ -1,5 +1,6 @@
 #include "app/WorkbenchWindow.h"
 
+#include "app/SettingsDialog.h"
 #include "dashboard/DashboardView.h"
 #include "nodes/NodeEditorView.h"
 #include "views/ConnectChartView.h"
@@ -40,6 +41,7 @@ WorkbenchWindow::WorkbenchWindow(ThemeManager *themeManager, QWidget *parent)
     setWindowTitle(QStringLiteral("EmbWorkbench"));
     resize(1420, 880);
 
+    appSettings_ = new AppSettings(this);
     dataBus_ = new DataBus(this);
     transportMgr_ = new TransportManager(dataBus_, this);
 
@@ -91,7 +93,7 @@ WorkbenchWindow::WorkbenchWindow(ThemeManager *themeManager, QWidget *parent)
     mainHorizontalSplitter_->addWidget(centerVerticalSplitter_);
     mainHorizontalSplitter_->setStretchFactor(0, 0);
     mainHorizontalSplitter_->setStretchFactor(1, 1);
-    mainHorizontalSplitter_->setSizes({260, 1090});
+    mainHorizontalSplitter_->setSizes({285, 1085});
 
     rootHBox->addWidget(mainHorizontalSplitter_, 1);
     setCentralWidget(central);
@@ -103,7 +105,7 @@ WorkbenchWindow::WorkbenchWindow(ThemeManager *themeManager, QWidget *parent)
     connect(activityBar_, &ActivityBar::activitySelected, this, &WorkbenchWindow::onActivitySelected);
     connect(activityBar_, &ActivityBar::activeActivityReclicked, this, [this](int) { onToggleSideBar(); });
     connect(activityBar_, &ActivityBar::toggleTerminalRequested, this, &WorkbenchWindow::onToggleBottomPanel);
-    connect(activityBar_, &ActivityBar::toggleThemeRequested, themeManager_, &ThemeManager::toggle);
+    connect(activityBar_, &ActivityBar::openSettingsRequested, this, &WorkbenchWindow::onOpenSettings);
 
     connect(transportMgr_, &TransportManager::throughputUpdated, this, &WorkbenchWindow::onThroughputUpdated);
     connect(dataBus_, &DataBus::channelAdded, this, &WorkbenchWindow::onChannelCountChanged);
@@ -120,13 +122,14 @@ WorkbenchWindow::WorkbenchWindow(ThemeManager *themeManager, QWidget *parent)
 
     new QShortcut(QKeySequence(QStringLiteral("Ctrl+B")), this, SLOT(onToggleSideBar()));
     new QShortcut(QKeySequence(QStringLiteral("Ctrl+J")), this, SLOT(onToggleBottomPanel()));
+    new QShortcut(QKeySequence(QStringLiteral("Ctrl+,")), this, SLOT(onOpenSettings()));
 
     if (!modules_.empty()) {
         activityBar_->setActiveIndex(0);
     }
 
     terminalPanel_->appendLog(QStringLiteral("INFO"), QStringLiteral("workbench"),
-                              QStringLiteral("EmbWorkbench v%1 initialized (Qt %2 + Eigen 3.4)")
+                              QStringLiteral("EmbWorkbench v%1 initialized (Qt %2 QtCharts + Eigen 3.4)")
                                   .arg(QCoreApplication::applicationVersion(), QString::fromLatin1(qVersion())));
 }
 
@@ -184,6 +187,8 @@ void WorkbenchWindow::setupMenuBar() {
     auto *termAct = viewMenu->addAction(QStringLiteral("Toggle Output / Terminal Pane (Ctrl+J)"));
     connect(termAct, &QAction::triggered, this, &WorkbenchWindow::onToggleBottomPanel);
     viewMenu->addSeparator();
+    auto *settingsAct = viewMenu->addAction(QStringLiteral("Settings... (Ctrl+,)"));
+    connect(settingsAct, &QAction::triggered, this, &WorkbenchWindow::onOpenSettings);
     auto *themeAct = viewMenu->addAction(QStringLiteral("Toggle Flat Dark / Light Theme"));
     connect(themeAct, &QAction::triggered, themeManager_, &ThemeManager::toggle);
 
@@ -370,8 +375,8 @@ void WorkbenchWindow::selectModule(int index) {
 }
 
 void WorkbenchWindow::registerDefaultModules() {
-    // 1. Unified Monitor Mode: Serial / TCP / UDP / Network Finder + Live Charts
-    auto ccMod = std::make_unique<ConnectChartModule>(dataBus_, transportMgr_, this);
+    // 1. Unified Monitor Mode: Serial / TCP / UDP / Network Finder + Multi-Chart QtCharts
+    auto ccMod = std::make_unique<ConnectChartModule>(dataBus_, transportMgr_, appSettings_, this);
     connectChartPtr_ = ccMod.get();
     registerModule(std::move(ccMod), QStringLiteral("Monitor"));
 
@@ -387,28 +392,33 @@ void WorkbenchWindow::registerDefaultModules() {
         }
     });
 
-    // 3. FIR & IIR Filter Lab (Eigen-powered)
-    auto filterMod = std::make_unique<FilterLabModule>(dataBus_, transportMgr_, this);
+    // 3. FIR & IIR Filter Lab (QtCharts + Eigen-powered)
+    auto filterMod = std::make_unique<FilterLabModule>(dataBus_, transportMgr_, appSettings_, this);
     filterLabPtr_ = filterMod.get();
     registerModule(std::move(filterMod), QStringLiteral("Filter Lab"));
 
-    // 4. DFSDM Audio Analyzer, Directional Source Mapping & Noise Cancellation (Eigen RLS)
-    auto dfsdmMod = std::make_unique<DfsdmAudioModule>(dataBus_, transportMgr_, this);
+    // 4. DFSDM Audio Analyzer, Directional Source Mapping, Audio Intensity Heatmap & Noise Cancellation
+    auto dfsdmMod = std::make_unique<DfsdmAudioModule>(dataBus_, transportMgr_, appSettings_, this);
     dfsdmModulePtr_ = dfsdmMod.get();
     registerModule(std::move(dfsdmMod), QStringLiteral("DFSDM"));
 
-    // 5. Node-RED Style Visual Flow Editor
+    // 5. Node-RED Style Visual Flow Editor (Eigen Math/Matrix + DSP)
     auto flowMod = std::make_unique<NodeFlowModule>(dataBus_, transportMgr_, mqttModulePtr_->client(), this);
     nodeFlowPtr_ = flowMod.get();
     registerModule(std::move(flowMod), QStringLiteral("Node Flow"));
 
-    // 6. LabVIEW-Style Custom Dashboard Builder
-    auto dashMod = std::make_unique<DashboardModule>(dataBus_, transportMgr_, this);
+    // 6. Qt Designer-Style Custom Dashboard Builder + Independent Threaded Runtime
+    auto dashMod = std::make_unique<DashboardModule>(dataBus_, transportMgr_, appSettings_, this);
     dashboardPtr_ = dashMod.get();
     registerModule(std::move(dashMod), QStringLiteral("Dashboard"));
 
     // 7. Logs & Session Replay
     registerModule(std::make_unique<LogsReplayModule>(dataBus_, this), QStringLiteral("Logs"));
+}
+
+void WorkbenchWindow::onOpenSettings() {
+    SettingsDialog dlg(themeManager_, appSettings_, this);
+    dlg.exec();
 }
 
 void WorkbenchWindow::onShowAboutCredits() {
@@ -453,7 +463,7 @@ void WorkbenchWindow::onShowAboutCredits() {
     vbox->addWidget(authorLbl);
 
     auto *techLbl = new QLabel(
-        QStringLiteral("Built with Qt %1, C++20, Eigen 3.4, and QCustomPlot 2.1.1.")
+        QStringLiteral("Built with Qt %1 (Qt Charts), C++20, and Eigen 3.4.")
             .arg(QString::fromLatin1(qVersion())),
         &dlg);
     techLbl->setStyleSheet(QStringLiteral("color: #9e9e9e; font-size: 11px; margin-top: 6px;"));

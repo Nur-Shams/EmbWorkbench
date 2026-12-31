@@ -95,9 +95,10 @@ QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {
     color: #22252a;
     border: 1px solid #bfc5ce;
     border-radius: 2px;
-    padding: 2px 5px;
-    min-height: 19px;
-    font-size: 9pt;
+    padding: 1px 5px;
+    min-height: 18px;
+    max-height: 22px;
+    font-size: 8.5pt;
     selection-background-color: #2d7cc4;
     selection-color: #ffffff;
 }
@@ -107,7 +108,7 @@ QPlainTextEdit, QTextEdit, QListWidget, QTreeWidget, QTableWidget {
     border: 1px solid #c4c9d2;
     border-radius: 2px;
     padding: 2px;
-    font-size: 9pt;
+    font-size: 8.5pt;
     selection-background-color: #2d7cc4;
     selection-color: #ffffff;
 }
@@ -120,9 +121,10 @@ QPushButton {
     color: #ffffff;
     border: 1px solid #2568a6;
     border-radius: 2px;
-    padding: 3px 9px;
-    min-height: 20px;
-    font-size: 9pt;
+    padding: 1px 8px;
+    min-height: 18px;
+    max-height: 22px;
+    font-size: 8.5pt;
     font-weight: 500;
 }
 QPushButton:hover {
@@ -149,7 +151,7 @@ QTabWidget::pane {
 QTabBar::tab {
     background-color: #e4e7ec;
     color: #4a505a;
-    padding: 4px 10px;
+    padding: 3px 9px;
     font-size: 8.5pt;
     border-right: 1px solid #cfd4dc;
     border-bottom: 2px solid transparent;

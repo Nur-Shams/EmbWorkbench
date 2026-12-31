@@ -112,6 +112,31 @@ private slots:
         QVERIFY(mdnsQuery.size() > 20);
         QVERIFY(mdnsQuery.contains("_mqtt"));
     }
+
+    void testEigenMatrixAndDspFlowNodes() {
+        DataBus bus;
+        FlowEngine flow(&bus, nullptr, nullptr);
+
+        // MatrixInvTrans determinant test: det([[4,1],[2,3]]) = 12 - 2 = 10
+        const QString nDet = flow.addNode(QStringLiteral("MatrixInvTrans"), 0, 0,
+                                          {{QStringLiteral("op"), QStringLiteral("det")},
+                                           {QStringLiteral("matrix"), QStringLiteral("4,1;2,3")}});
+        // MatrixMul test: [[2,0],[0,3]] * [3,4] = [6,12], norm = sqrt(180)
+        const QString nMul = flow.addNode(QStringLiteral("MatrixMul"), 0, 100,
+                                          {{QStringLiteral("matrix"), QStringLiteral("2,0;0,3")},
+                                           {QStringLiteral("vector"), QStringLiteral("3,4")}});
+        // MovingAvg test fed by constant Inject(5.0)
+        const QString nInj = flow.addNode(QStringLiteral("Inject"), 0, 200,
+                                          {{QStringLiteral("payload"), 5.0}});
+        const QString nMa = flow.addNode(QStringLiteral("MovingAvg"), 150, 200,
+                                         {{QStringLiteral("window"), 4}});
+        flow.addEdge(nInj, nMa);
+
+        flow.step(0.1);
+        QVERIFY(std::abs(flow.findNode(nDet)->lastValue - 10.0) < 1e-6);
+        QVERIFY(std::abs(flow.findNode(nMul)->lastValue - std::sqrt(180.0)) < 1e-6);
+        QVERIFY(std::abs(flow.findNode(nMa)->lastValue - 5.0) < 1e-6);
+    }
 };
 
 QTEST_MAIN(EmbMqttAndNodesTest)

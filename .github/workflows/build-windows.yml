@@ -28,7 +28,7 @@ jobs:
           host: 'windows'
           target: 'desktop'
           arch: 'win64_msvc2022_64'
-          modules: 'qtserialport qtmultimedia qtshadertools'
+          modules: 'qtserialport qtmultimedia qtshadertools qtcharts'
 
       - name: Setup MSVC Developer Environment
         uses: ilammy/msvc-dev-cmd@v1
@@ -51,7 +51,7 @@ jobs:
       - name: Package Portable ZIP and Windows Setup Installer
         shell: pwsh
         run: |
-          $ver = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "v0.2.0-dev" }
+          $ver = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "v0.4.0-dev" }
           $verNum = $ver.TrimStart('v')
           $zipName = "EmbWorkbench-$ver-win64-portable.zip"
           $setupBase = "EmbWorkbench-$ver-win64-setup"
@@ -88,16 +88,19 @@ jobs:
           name: "EmbWorkbench ${{ github.ref_name }} (Windows x64)"
           generate_release_notes: true
           body: |
-            ### EmbWorkbench ${{ github.ref_name }} (Windows x64 — Qt 6.10.3 + Eigen 3.4)
+            ### EmbWorkbench ${{ github.ref_name }} (Windows x64 — Qt 6.10.3 QtCharts + Eigen 3.4)
 
             Choose your preferred Windows x64 package below:
             - **Installer (`${{ env.SETUP_NAME }}`)** — Standard Windows Setup wizard with Start Menu shortcut, optional Desktop icon, and uninstaller.
             - **Portable (`${{ env.ZIP_NAME }}`)** — Self-contained ZIP archive; extract anywhere and run `EmbWorkbench.exe` without installation.
 
-            **Highlights:**
-            - Qt Creator–style Flat Dark/Light UI with frameless custom menu-bar controls
-            - Unified **Monitor** mode combining Serial / TCP / UDP, Network Finder, and Live Charts/Oscilloscope
-            - MQTT 3.1.1 Client, Eigen-powered FIR/IIR Filter Lab, DFSDM Audio Spectrum + 360° DoA + Eigen RLS Noise Cancellation, Node-RED Flow Editor, LabVIEW Custom Dashboard, and Logs/Replay
+            **Highlights in v0.4.0:**
+            - Full migration to **Qt 6.10.3 `Qt6::Charts` (`QChart`)** with live **Anti-Aliasing**, OpenGL, and Target FPS settings
+            - Unified **Settings Dialog** (gear icon on Mode Bar) for Theme, Chart Rendering, and Dashboard Grid
+            - **Multi-Chart Array** (up to 4 charts in Grid `2×2` or Horizontal `1×2`–`1×4`) with per-chart Source picker, HUD (Legend, Line Color, Threshold line & breach counter, Peak detection, dynamic DSP transforms), and **Static CSV/Data File Loading**
+            - **DFSDM Audio** 2D **Audio Intensity Heat Map** directly beneath the 360° Directional Audio Source Map
+            - **Node Flow** upgraded with full grouped Node-RED palette, **Eigen 3.4 Math/Matrix & DSP nodes**, SVG icon toolbar, resizable cards, and on-node/toolbar deletion
+            - **Dashboard** upgraded into a **Qt UI Designer**–style grid canvas with snap/resize handles, Source & Destination bindings, SVG icons, and an **independent `QThread`-driven Runtime Window** (plus `--run-dashboard` CLI support)
             - Credits: **Md. Nur A Shams** (`nurashams313@gmail.com`)
           files: |
             dist/${{ env.SETUP_NAME }}

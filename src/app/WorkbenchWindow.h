@@ -2,6 +2,7 @@
 
 #include "app/ActivityBar.h"
 #include "app/ThemeManager.h"
+#include "core/AppSettings.h"
 #include "core/DataBus.h"
 #include "core/ModuleInterface.h"
 #include "transports/TransportManager.h"
@@ -37,6 +38,7 @@ public:
 
     DataBus *dataBus() const { return dataBus_; }
     TransportManager *transportManager() const { return transportMgr_; }
+    AppSettings *appSettings() const { return appSettings_; }
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -49,6 +51,7 @@ private slots:
     void onToggleSideBar();
     void onToggleBottomPanel();
     void onToggleMaximizeRestore();
+    void onOpenSettings();
     void onShowAboutCredits();
     void onThroughputUpdated(const emb::ThroughputStats &stats);
     void onChannelCountChanged();
@@ -64,6 +67,7 @@ private:
     static QIcon makeWindowControlIcon(const QString &svg, const QColor &color);
 
     ThemeManager *themeManager_;
+    AppSettings *appSettings_ = nullptr;
     DataBus *dataBus_ = nullptr;
     TransportManager *transportMgr_ = nullptr;
 

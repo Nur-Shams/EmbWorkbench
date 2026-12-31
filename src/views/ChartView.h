@@ -1,23 +1,21 @@
 #pragma once
 
+#include "core/AppSettings.h"
 #include "core/DataBus.h"
 #include "core/ModuleInterface.h"
+#include "widgets/SmartChartWidget.h"
 
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QGridLayout>
 #include <QHash>
-#include <QLabel>
 #include <QListWidget>
 #include <QObject>
 #include <QPushButton>
 #include <QTimer>
 #include <QWidget>
-
-class QCustomPlot;
-class QCPGraph;
-class QCPCurve;
-class QCPItemStraightLine;
+#include <array>
 
 namespace emb {
 
@@ -25,11 +23,11 @@ class ChartModule : public QObject, public IWorkbenchModule {
     Q_OBJECT
 
 public:
-    explicit ChartModule(DataBus *dataBus, QWidget *parent = nullptr);
+    explicit ChartModule(DataBus *dataBus, AppSettings *settings, QWidget *parent = nullptr);
 
     QString id() const override { return QStringLiteral("charts"); }
     QString title() const override { return QStringLiteral("Universal Charts"); }
-    QString tooltip() const override { return QStringLiteral("Real-Time Multi-Interface Oscilloscope & Chart View"); }
+    QString tooltip() const override { return QStringLiteral("Multi-Chart QChart Oscilloscope & Static Data Viewer"); }
     QString iconSvg() const override;
 
     QWidget *sideBarWidget() override { return sideBar_; }
@@ -37,12 +35,15 @@ public:
 
 public slots:
     void applyTheme(bool isDark);
+    void applySettings();
 
 private slots:
     void onChannelAdded(const QString &uri);
     void onChannelsCleared();
+    void onLayoutModeChanged(int index);
     void onRenderTick();
     void onClearPlot();
+    void onLoadStaticFile();
     void onExportPng();
     void onExportCsv();
     void onAddMathChannel();
@@ -52,53 +53,40 @@ private:
         QString outUri;
         QString chA;
         QString chB;
-        int opIndex = 0; // 0: A-B, 1: A+B, 2: A*B, 3: |A|
+        int opIndex = 0;
     };
 
-    QColor colorForIndex(int index) const;
-    void setupPlotStyling(bool isDark);
     void updateChannelCombos();
     void evaluateMathChannels();
-    void updateCursorsReadout();
+    void rebuildChartGrid(int layoutIndex);
 
     DataBus *dataBus_;
+    AppSettings *settings_;
     QWidget *sideBar_ = nullptr;
     QWidget *mainView_ = nullptr;
+    QGridLayout *chartsGrid_ = nullptr;
 
+    QComboBox *chartArrayCombo_ = nullptr;
     QListWidget *channelList_ = nullptr;
     QComboBox *modeCombo_ = nullptr;
     QComboBox *windowCombo_ = nullptr;
     QCheckBox *autoScaleYCheck_ = nullptr;
     QPushButton *pauseBtn_ = nullptr;
 
-    // Oscilloscope trigger controls
     QComboBox *triggerChanCombo_ = nullptr;
     QComboBox *triggerEdgeCombo_ = nullptr;
     QDoubleSpinBox *triggerLevelSpin_ = nullptr;
 
-    // Math channel builder
     QComboBox *mathACombo_ = nullptr;
     QComboBox *mathOpCombo_ = nullptr;
     QComboBox *mathBCombo_ = nullptr;
     QList<MathChannelDef> mathChannels_;
 
-    // Cursors
-    QCheckBox *cursorsCheck_ = nullptr;
-    QLabel *cursorReadout_ = nullptr;
-    QLabel *deltaReadout_ = nullptr;
-    QCPItemStraightLine *cursorLineA_ = nullptr;
-    QCPItemStraightLine *cursorLineB_ = nullptr;
-    double cursorAX_ = 0.0;
-    double cursorBX_ = 0.0;
-    bool nextClickSetsB_ = false;
-
-    QCustomPlot *plot_ = nullptr;
-    QCPCurve *xyCurve_ = nullptr;
-    QTimer *renderTimer_ = nullptr;
-    QHash<QString, QCPGraph *> graphs_;
+    std::array<SmartChartWidget *, 4> charts_{};
+    int activeChartCount_ = 1;
     QHash<QString, QListWidgetItem *> channelItems_;
+    QTimer *renderTimer_ = nullptr;
     bool isDarkTheme_ = true;
-    int colorCounter_ = 0;
     int sidebarUpdateDivider_ = 0;
 };
 

@@ -8,10 +8,11 @@
 #include <QHash>
 #include <QLabel>
 #include <QLineEdit>
-#include <QListWidget>
 #include <QObject>
 #include <QPlainTextEdit>
-#include <QPushButton>
+#include <QSpinBox>
+#include <QToolButton>
+#include <QTreeWidget>
 #include <QWidget>
 
 namespace emb {
@@ -29,18 +30,20 @@ public:
 
     QString id() const override { return QStringLiteral("node_flow"); }
     QString title() const override { return QStringLiteral("Node Flow Editor"); }
-    QString tooltip() const override { return QStringLiteral("Node-RED Style Visual Flow Editor for Serial, TCP, UDP, MQTT & JS Scripts"); }
+    QString tooltip() const override { return QStringLiteral("Node-RED Style Visual Flow Editor with Eigen Matrix & DSP Nodes"); }
     QString iconSvg() const override;
 
     QWidget *sideBarWidget() override { return sideBar_; }
     QWidget *mainWidget() override { return mainView_; }
+    void onActivated() override;
 
     FlowEngine *engine() const { return engine_; }
 
 private slots:
     void rebuildScene();
     void updateNodeDisplays();
-    void onAddPaletteNode(QListWidgetItem *item);
+    void onAddPaletteNode(QTreeWidgetItem *item, int column);
+    void onFilterPalette(const QString &text);
     void onNodeSelected(const QString &nodeId);
     void onApplyNodeProps();
     void onDeleteSelectedNode();
@@ -49,18 +52,28 @@ private slots:
 
 private:
     void rebuildWires();
+    void updateRunButtonVisual(bool running);
 
     FlowEngine *engine_ = nullptr;
     QWidget *sideBar_ = nullptr;
     QWidget *mainView_ = nullptr;
 
-    QListWidget *paletteList_ = nullptr;
+    QLineEdit *paletteSearch_ = nullptr;
+    QTreeWidget *paletteTree_ = nullptr;
     QLabel *inspectorHeader_ = nullptr;
     QLineEdit *propTitleEdit_ = nullptr;
-    QLineEdit *propPrimaryEdit_ = nullptr;
+    QSpinBox *propWidthSpin_ = nullptr;
+    QSpinBox *propHeightSpin_ = nullptr;
     QLabel *propPrimaryLabel_ = nullptr;
+    QLineEdit *propPrimaryEdit_ = nullptr;
+    QLabel *propSecondaryLabel_ = nullptr;
+    QLineEdit *propSecondaryEdit_ = nullptr;
     QPlainTextEdit *propScriptEdit_ = nullptr;
-    QPushButton *runBtn_ = nullptr;
+
+    QToolButton *runBtn_ = nullptr;
+    QToolButton *editModeBtn_ = nullptr;
+    QLabel *statusLabel_ = nullptr;
+    bool editMode_ = true;
 
     QGraphicsScene *scene_ = nullptr;
     QGraphicsView *view_ = nullptr;

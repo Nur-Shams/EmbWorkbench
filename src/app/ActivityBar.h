@@ -9,8 +9,8 @@ namespace emb {
 
 /**
  * Qt Creator-style vertical Mode Selector bar:
- * 74px wide charcoal strip with crisp SVG icons ABOVE compact mode labels,
- * subtle horizontal dividers, and Qt Creator active highlight styling.
+ * 76px wide charcoal strip with crisp 26px SVG icons ABOVE compact labels,
+ * bottom Output Pane toggle, and Settings gear button.
  */
 class ActivityBar : public QWidget {
     Q_OBJECT
@@ -29,7 +29,7 @@ signals:
     void activitySelected(int index);
     void activeActivityReclicked(int index);
     void toggleTerminalRequested();
-    void toggleThemeRequested();
+    void openSettingsRequested();
 
 private:
     static QIcon renderSvgIcon(const QString &svgMarkup, const QColor &color);
