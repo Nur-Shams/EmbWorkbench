@@ -1,13 +1,18 @@
-name: Build Windows x64 EXE (Qt 6.10.3)
+name: Build & Release Windows x64 EXE (Qt 6.10.3)
 
 on:
   push:
     branches:
-      - master
       - main
+      - master
       - 'feat/**'
+    tags:
+      - 'v*'
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-windows:
@@ -50,17 +55,44 @@ jobs:
       - name: Package Portable Windows x64 Bundle (windeployqt)
         shell: pwsh
         run: |
+          $ver = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "v0.1.0-dev" }
+          $zipName = "EmbWorkbench-$ver-win64-qt6.10.3.zip"
+          echo "ZIP_NAME=$zipName" >> $env:GITHUB_ENV
           New-Item -ItemType Directory -Force -Path dist/EmbWorkbench-win64 | Out-Null
           Copy-Item build-win/EmbWorkbench.exe dist/EmbWorkbench-win64/
           Copy-Item README.md dist/EmbWorkbench-win64/
           Copy-Item LICENSE dist/EmbWorkbench-win64/
           Copy-Item -Recurse firmware_sdk dist/EmbWorkbench-win64/
           & "$env:Qt6_DIR\bin\windeployqt.exe" --release --no-translations --compiler-runtime dist/EmbWorkbench-win64/EmbWorkbench.exe
-          Compress-Archive -Path dist/EmbWorkbench-win64/* -DestinationPath EmbWorkbench-win64-qt6.10.3.zip -Force
+          Compress-Archive -Path dist/EmbWorkbench-win64/* -DestinationPath $zipName -Force
 
       - name: Upload Windows EXE Portable ZIP Artifact
         uses: actions/upload-artifact@v4
         with:
           name: EmbWorkbench-win64-qt6.10.3
-          path: EmbWorkbench-win64-qt6.10.3.zip
+          path: ${{ env.ZIP_NAME }}
           retention-days: 90
+
+      - name: Publish GitHub Release on Version Tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "EmbWorkbench ${{ github.ref_name }} (Windows x64 - Qt 6.10.3)"
+          generate_release_notes: true
+          body: |
+            ### EmbWorkbench ${{ github.ref_name }} (Qt 6.10.3 / Windows x64)
+
+            Portable self-contained Windows x64 build of **EmbWorkbench** with all 8 modules:
+            - Serial / TCP / UDP & Network Finder (mDNS, UDP beacon, LAN scanner)
+            - Universal Multi-Interface Charts & Triggered Oscilloscope
+            - MQTT 3.1.1 Client (Topic Tree, Payload Inspector, DataBus bridge)
+            - FIR & IIR Filter Lab (`libembdsp`, Pole-Zero, Q15/Q31 quantization, CMSIS-DSP export, Raw vs. HW Filtered viewer)
+            - DFSDM Audio Spectrum, Thermal Waterfall, 360° SRP-PHAT DoA Polar Radar, MEMS/DFSDM Controls & Noise Cancellation
+            - Node-RED Visual Flow Editor (with `QJSEngine` JavaScript nodes)
+            - LabVIEW-Style Custom Control Dashboard Builder
+            - Multi-Channel Session Logs & Offline Replay + `firmware_sdk/emb_ctrl_proto.h`
+
+            **Quick Start:** Download `${{ env.ZIP_NAME }}`, extract anywhere, and run `EmbWorkbench.exe` (or `EmbWorkbench.exe --demo` for built-in test signals).
+          files: |
+            ${{ env.ZIP_NAME }}
+            build-win/EmbWorkbench.exe

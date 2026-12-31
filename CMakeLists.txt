@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(EmbWorkbench
-    VERSION 2.0.0
-    DESCRIPTION "Multipurpose Embedded Development Workbench (evolved from QtSerialMonitor)"
+    VERSION 0.1.0
+    DESCRIPTION "Multipurpose Embedded Development Workbench"
     LANGUAGES CXX
 )
 

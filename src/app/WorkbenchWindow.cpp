@@ -107,7 +107,7 @@ WorkbenchWindow::WorkbenchWindow(ThemeManager *themeManager, QWidget *parent)
     }
 
     terminalPanel_->appendLog(QStringLiteral("INFO"), QStringLiteral("workbench"),
-                              QStringLiteral("EmbWorkbench v2.0 initialized (All 8 modules active on Qt %1)")
+                              QStringLiteral("EmbWorkbench v0.1.0 initialized (All 8 modules active on Qt %1)")
                                   .arg(QString::fromLatin1(qVersion())));
 }
 
@@ -262,7 +262,7 @@ void WorkbenchWindow::onSaveWorkspaceProject() {
     if (path.isEmpty()) return;
 
     QJsonObject root;
-    root[QStringLiteral("version")] = QStringLiteral("2.0.0");
+    root[QStringLiteral("version")] = QStringLiteral("0.1.0");
     root[QStringLiteral("darkTheme")] = themeManager_->isDark();
     root[QStringLiteral("activeTab")] = activityBar_->activeIndex();
     if (nodeFlowPtr_) root[QStringLiteral("nodeFlow")] = nodeFlowPtr_->engine()->toJson();
