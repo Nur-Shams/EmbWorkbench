@@ -17,15 +17,12 @@
 namespace emb {
 
 class ChartModule;
+class MqttModule;
+class FilterLabModule;
+class DfsdmAudioModule;
+class NodeFlowModule;
+class DashboardModule;
 
-/**
- * VS Code-style top-level Workbench window:
- *   - Left Activity Bar (process tabs)
- *   - Collapsible Primary Side Bar (context explorer per module)
- *   - Central Workspace (active module view)
- *   - Collapsible Bottom Panel (Terminal / HEX / Output Log)
- *   - Live Status Bar (active links, RX/TX throughput, DataBus channels, Qt version)
- */
 class WorkbenchWindow : public QMainWindow {
     Q_OBJECT
 
@@ -45,6 +42,8 @@ private slots:
     void onToggleBottomPanel();
     void onThroughputUpdated(const emb::ThroughputStats &stats);
     void onChannelCountChanged();
+    void onSaveWorkspaceProject();
+    void onOpenWorkspaceProject();
 
 private:
     void setupMenuBar();
@@ -64,13 +63,18 @@ private:
     QSplitter *mainHorizontalSplitter_ = nullptr;
     QSplitter *centerVerticalSplitter_ = nullptr;
 
-    // Status bar widgets
     QLabel *statusConnLabel_ = nullptr;
     QLabel *statusRateLabel_ = nullptr;
     QLabel *statusChannelsLabel_ = nullptr;
     QLabel *statusQtLabel_ = nullptr;
 
     ChartModule *chartModulePtr_ = nullptr;
+    MqttModule *mqttModulePtr_ = nullptr;
+    FilterLabModule *filterLabPtr_ = nullptr;
+    DfsdmAudioModule *dfsdmModulePtr_ = nullptr;
+    NodeFlowModule *nodeFlowPtr_ = nullptr;
+    DashboardModule *dashboardPtr_ = nullptr;
+
     std::vector<std::unique_ptr<IWorkbenchModule>> modules_;
 };
 

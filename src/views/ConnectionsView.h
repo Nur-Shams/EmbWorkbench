@@ -1,13 +1,16 @@
 #pragma once
 
 #include "core/ModuleInterface.h"
+#include "transports/NetworkFinder.h"
 #include "transports/TransportManager.h"
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QObject>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QTableWidget>
@@ -23,11 +26,14 @@ public:
 
     QString id() const override { return QStringLiteral("connections"); }
     QString title() const override { return QStringLiteral("Connections & Net"); }
-    QString tooltip() const override { return QStringLiteral("Serial / TCP / UDP Connections & Network Interfaces"); }
+    QString tooltip() const override { return QStringLiteral("Serial / TCP / UDP Interfaces & Network Finder"); }
     QString iconSvg() const override;
 
     QWidget *sideBarWidget() override { return sideBar_; }
     QWidget *mainWidget() override { return mainView_; }
+
+signals:
+    void openMqttBrokerRequested(const QString &host, quint16 port);
 
 public slots:
     void refreshSerialPorts();
@@ -41,11 +47,20 @@ private slots:
     void onDisconnectSelected();
     void onToggleSimulator(bool checked);
 
+    // Network Finder slots
+    void onMdnsScan();
+    void onUdpBeaconScan();
+    void onSubnetScan();
+    void onStopScan();
+    void onDeviceFound(const emb::DiscoveredDevice &device);
+    void onConnectDiscovered();
+
 private:
     static DecoderType decoderFromCombo(const QComboBox *combo);
     static void populateDecoderCombo(QComboBox *combo);
 
     TransportManager *transportMgr_;
+    NetworkFinder *networkFinder_ = nullptr;
     QWidget *sideBar_ = nullptr;
     QWidget *mainView_ = nullptr;
 
@@ -76,6 +91,15 @@ private:
     QLineEdit *udpRemoteHostEdit_ = nullptr;
     QSpinBox *udpRemotePortSpin_ = nullptr;
     QComboBox *udpDecoderCombo_ = nullptr;
+
+    // Network Finder tab
+    QLineEdit *subnetPrefixEdit_ = nullptr;
+    QLineEdit *scanPortsEdit_ = nullptr;
+    QLineEdit *udpProbePayloadEdit_ = nullptr;
+    QSpinBox *udpProbePortSpin_ = nullptr;
+    QProgressBar *scanProgressBar_ = nullptr;
+    QLabel *scanStatusLabel_ = nullptr;
+    QTableWidget *discoveredTable_ = nullptr;
 
     // Network interfaces table
     QTableWidget *netTable_ = nullptr;

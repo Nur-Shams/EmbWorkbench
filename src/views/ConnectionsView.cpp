@@ -4,7 +4,6 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
-#include <QLabel>
 #include <QNetworkInterface>
 #include <QSerialPortInfo>
 #include <QTabWidget>
@@ -14,6 +13,8 @@ namespace emb {
 
 ConnectionsModule::ConnectionsModule(TransportManager *transportMgr, QWidget *parent)
     : QObject(parent), transportMgr_(transportMgr) {
+    networkFinder_ = new NetworkFinder(this);
+
     // ---- Side Bar: Active Transports & Virtual Simulator ----
     sideBar_ = new QWidget(parent);
     auto *sbLayout = new QVBoxLayout(sideBar_);
@@ -43,11 +44,11 @@ ConnectionsModule::ConnectionsModule(TransportManager *transportMgr, QWidget *pa
     simLayout->addWidget(simHint);
     sbLayout->addWidget(simGroup);
 
-    // ---- Main Workspace: Serial / TCP / UDP + Local Interfaces ----
+    // ---- Main Workspace: Serial / TCP / UDP / Network Finder ----
     mainView_ = new QWidget(parent);
     auto *mainLayout = new QVBoxLayout(mainView_);
-    mainLayout->setContentsMargins(16, 16, 16, 16);
-    mainLayout->setSpacing(12);
+    mainLayout->setContentsMargins(14, 14, 14, 14);
+    mainLayout->setSpacing(10);
 
     auto *tabs = new QTabWidget(mainView_);
 
@@ -169,14 +170,80 @@ ConnectionsModule::ConnectionsModule(TransportManager *transportMgr, QWidget *pa
     udpForm->addRow(QString(), connectUdpBtn);
     tabs->addTab(udpPage, QStringLiteral("UDP Unicast / Broadcast"));
 
-    mainLayout->addWidget(tabs);
+    // 4. Network Finder Tab (mDNS + UDP Beacon + LAN Subnet Scanner)
+    auto *finderPage = new QWidget(tabs);
+    auto *finderLayout = new QVBoxLayout(finderPage);
+    finderLayout->setContentsMargins(14, 14, 14, 14);
+    finderLayout->setSpacing(8);
 
-    // Local Network Interfaces Preview (Foundation for Phase 1 Network Finder)
-    auto *netGroup = new QGroupBox(QStringLiteral("Local Network Interfaces (Network Finder Foundation)"), mainView_);
+    auto *probeRow = new QHBoxLayout();
+    subnetPrefixEdit_ = new QLineEdit(QStringLiteral("192.168.1"), finderPage);
+    subnetPrefixEdit_->setMaximumWidth(130);
+    scanPortsEdit_ = new QLineEdit(QStringLiteral("23,80,1883,5000,8883,9000"), finderPage);
+    auto *lanScanBtn = new QPushButton(QStringLiteral("Scan LAN Subnet"), finderPage);
+    auto *mdnsBtn = new QPushButton(QStringLiteral("mDNS Browse"), finderPage);
+    mdnsBtn->setProperty("secondary", true);
+    auto *stopScanBtn = new QPushButton(QStringLiteral("Stop"), finderPage);
+    stopScanBtn->setProperty("danger", true);
+
+    probeRow->addWidget(new QLabel(QStringLiteral("Subnet:"), finderPage));
+    probeRow->addWidget(subnetPrefixEdit_);
+    probeRow->addWidget(new QLabel(QStringLiteral("Ports:"), finderPage));
+    probeRow->addWidget(scanPortsEdit_, 1);
+    probeRow->addWidget(lanScanBtn);
+    probeRow->addWidget(mdnsBtn);
+    probeRow->addWidget(stopScanBtn);
+    finderLayout->addLayout(probeRow);
+
+    auto *beaconRow = new QHBoxLayout();
+    udpProbePayloadEdit_ = new QLineEdit(QStringLiteral("WHOIS_EMB"), finderPage);
+    udpProbePortSpin_ = new QSpinBox(finderPage);
+    udpProbePortSpin_->setRange(1, 65535);
+    udpProbePortSpin_->setValue(5000);
+    auto *udpBeaconBtn = new QPushButton(QStringLiteral("Send UDP Broadcast Probe"), finderPage);
+    udpBeaconBtn->setProperty("secondary", true);
+    auto *connectDiscBtn = new QPushButton(QStringLiteral("Connect Selected Device"), finderPage);
+
+    beaconRow->addWidget(new QLabel(QStringLiteral("UDP Beacon:"), finderPage));
+    beaconRow->addWidget(udpProbePayloadEdit_, 1);
+    beaconRow->addWidget(new QLabel(QStringLiteral("Port:"), finderPage));
+    beaconRow->addWidget(udpProbePortSpin_);
+    beaconRow->addWidget(udpBeaconBtn);
+    beaconRow->addWidget(connectDiscBtn);
+    finderLayout->addLayout(beaconRow);
+
+    auto *progRow = new QHBoxLayout();
+    scanProgressBar_ = new QProgressBar(finderPage);
+    scanProgressBar_->setRange(0, 100);
+    scanProgressBar_->setValue(0);
+    scanProgressBar_->setMaximumHeight(16);
+    scanStatusLabel_ = new QLabel(QStringLiteral("Ready to discover embedded devices via mDNS, UDP broadcast, or TCP scan."), finderPage);
+    scanStatusLabel_->setStyleSheet(QStringLiteral("color: #9e9e9e; font-size: 12px;"));
+    progRow->addWidget(scanStatusLabel_, 1);
+    progRow->addWidget(scanProgressBar_);
+    finderLayout->addLayout(progRow);
+
+    discoveredTable_ = new QTableWidget(0, 6, finderPage);
+    discoveredTable_->setHorizontalHeaderLabels({
+        QStringLiteral("Source"), QStringLiteral("Name / Service"), QStringLiteral("IP Address"),
+        QStringLiteral("Port"), QStringLiteral("Protocol"), QStringLiteral("Details")
+    });
+    discoveredTable_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    discoveredTable_->verticalHeader()->setVisible(false);
+    discoveredTable_->setSelectionBehavior(QAbstractItemView::SelectRows);
+    discoveredTable_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    finderLayout->addWidget(discoveredTable_, 1);
+
+    tabs->addTab(finderPage, QStringLiteral("Network Finder"));
+
+    mainLayout->addWidget(tabs, 2);
+
+    // Local Network Interfaces Overview
+    auto *netGroup = new QGroupBox(QStringLiteral("Local Network Interfaces"), mainView_);
     auto *netLayout = new QVBoxLayout(netGroup);
 
     auto *netHeaderRow = new QHBoxLayout();
-    auto *netHint = new QLabel(QStringLiteral("Active host NICs & subnets. Phase 1 adds mDNS, UDP beacon probe, and LAN port scanner."), netGroup);
+    auto *netHint = new QLabel(QStringLiteral("Active host NICs & IPv4 subnets (click Refresh NICs after plugging USB-Ethernet or Wi-Fi)."), netGroup);
     netHint->setStyleSheet(QStringLiteral("color: #9e9e9e; font-size: 12px;"));
     auto *refreshNetBtn = new QPushButton(QStringLiteral("Refresh NICs"), netGroup);
     refreshNetBtn->setProperty("secondary", true);
@@ -195,7 +262,7 @@ ConnectionsModule::ConnectionsModule(TransportManager *transportMgr, QWidget *pa
 
     mainLayout->addWidget(netGroup, 1);
 
-    // Connections
+    // Signal wiring
     connect(refreshPortsBtn, &QPushButton::clicked, this, &ConnectionsModule::refreshSerialPorts);
     connect(refreshNetBtn, &QPushButton::clicked, this, &ConnectionsModule::refreshNetworkInterfaces);
     connect(connectSerialBtn, &QPushButton::clicked, this, &ConnectionsModule::onConnectSerial);
@@ -204,6 +271,23 @@ ConnectionsModule::ConnectionsModule(TransportManager *transportMgr, QWidget *pa
     connect(disconnectBtn_, &QPushButton::clicked, this, &ConnectionsModule::onDisconnectSelected);
     connect(simToggleBtn_, &QPushButton::toggled, this, &ConnectionsModule::onToggleSimulator);
     connect(transportMgr_, &TransportManager::sessionsChanged, this, &ConnectionsModule::refreshActiveSessions);
+
+    connect(mdnsBtn, &QPushButton::clicked, this, &ConnectionsModule::onMdnsScan);
+    connect(udpBeaconBtn, &QPushButton::clicked, this, &ConnectionsModule::onUdpBeaconScan);
+    connect(lanScanBtn, &QPushButton::clicked, this, &ConnectionsModule::onSubnetScan);
+    connect(stopScanBtn, &QPushButton::clicked, this, &ConnectionsModule::onStopScan);
+    connect(connectDiscBtn, &QPushButton::clicked, this, &ConnectionsModule::onConnectDiscovered);
+
+    connect(networkFinder_, &NetworkFinder::deviceFound, this, &ConnectionsModule::onDeviceFound);
+    connect(networkFinder_, &NetworkFinder::scanProgress, this, [this](int done, int total) {
+        scanProgressBar_->setMaximum(qMax(1, total));
+        scanProgressBar_->setValue(done);
+        scanStatusLabel_->setText(QStringLiteral("Scanning LAN: %1 / %2 probes...").arg(done).arg(total));
+    });
+    connect(networkFinder_, &NetworkFinder::scanFinished, this, [this](const QString &summary) {
+        scanStatusLabel_->setText(summary);
+        scanProgressBar_->setValue(scanProgressBar_->maximum());
+    });
 
     refreshSerialPorts();
     refreshNetworkInterfaces();
@@ -247,18 +331,29 @@ void ConnectionsModule::refreshSerialPorts() {
 
 void ConnectionsModule::refreshNetworkInterfaces() {
     netTable_->setRowCount(0);
+    QString detectedSubnet;
     const auto ifaces = QNetworkInterface::allInterfaces();
     for (const auto &iface : ifaces) {
         if (!(iface.flags() & QNetworkInterface::IsUp)) continue;
         for (const auto &entry : iface.addressEntries()) {
             if (entry.ip().protocol() != QAbstractSocket::IPv4Protocol) continue;
+            const QString ipStr = entry.ip().toString();
             const int row = netTable_->rowCount();
             netTable_->insertRow(row);
             netTable_->setItem(row, 0, new QTableWidgetItem(iface.humanReadableName()));
-            netTable_->setItem(row, 1, new QTableWidgetItem(entry.ip().toString()));
+            netTable_->setItem(row, 1, new QTableWidgetItem(ipStr));
             netTable_->setItem(row, 2, new QTableWidgetItem(entry.netmask().toString()));
             netTable_->setItem(row, 3, new QTableWidgetItem(iface.hardwareAddress()));
+            if (detectedSubnet.isEmpty() && !entry.ip().isLoopback()) {
+                const QStringList octets = ipStr.split(QLatin1Char('.'));
+                if (octets.size() == 4) {
+                    detectedSubnet = QStringLiteral("%1.%2.%3").arg(octets[0], octets[1], octets[2]);
+                }
+            }
         }
+    }
+    if (!detectedSubnet.isEmpty() && subnetPrefixEdit_) {
+        subnetPrefixEdit_->setText(detectedSubnet);
     }
 }
 
@@ -314,9 +409,7 @@ void ConnectionsModule::onConnectUdp() {
 
 void ConnectionsModule::onDisconnectSelected() {
     auto *item = activeList_->currentItem();
-    if (!item && activeList_->count() > 0) {
-        item = activeList_->item(0);
-    }
+    if (!item && activeList_->count() > 0) item = activeList_->item(0);
     if (!item) return;
     transportMgr_->stopTransport(item->data(Qt::UserRole).toString());
 }
@@ -325,6 +418,81 @@ void ConnectionsModule::onToggleSimulator(bool checked) {
     transportMgr_->setSimulatorEnabled(checked);
     simToggleBtn_->setText(checked ? QStringLiteral("Stop Demo Simulator")
                                    : QStringLiteral("Start Demo Simulator"));
+}
+
+void ConnectionsModule::onMdnsScan() {
+    scanStatusLabel_->setText(QStringLiteral("Querying mDNS (224.0.0.251:5353)..."));
+    scanProgressBar_->setRange(0, 0);
+    networkFinder_->startMdnsBrowse(QString());
+}
+
+void ConnectionsModule::onUdpBeaconScan() {
+    scanStatusLabel_->setText(QStringLiteral("Broadcasting UDP beacon on port %1...").arg(udpProbePortSpin_->value()));
+    scanProgressBar_->setRange(0, 0);
+    networkFinder_->sendUdpProbe(udpProbePayloadEdit_->text().toUtf8(),
+                                 static_cast<quint16>(udpProbePortSpin_->value()), 2500);
+}
+
+void ConnectionsModule::onSubnetScan() {
+    discoveredTable_->setRowCount(0);
+    QList<quint16> ports;
+    const QStringList parts = scanPortsEdit_->text().split(QLatin1Char(','), Qt::SkipEmptyParts);
+    for (const QString &p : parts) {
+        bool ok = false;
+        const int v = p.trimmed().toInt(&ok);
+        if (ok && v > 0 && v <= 65535) ports.append(static_cast<quint16>(v));
+    }
+    if (ports.isEmpty()) ports = {80, 1883, 5000, 9000};
+
+    scanProgressBar_->setRange(0, 100);
+    networkFinder_->startSubnetScan(subnetPrefixEdit_->text().trimmed(), ports, 1, 254);
+}
+
+void ConnectionsModule::onStopScan() {
+    networkFinder_->stopAllScans();
+    scanProgressBar_->setRange(0, 100);
+    scanProgressBar_->setValue(0);
+    scanStatusLabel_->setText(QStringLiteral("Scan stopped."));
+}
+
+void ConnectionsModule::onDeviceFound(const DiscoveredDevice &dev) {
+    // Deduplicate IP+port+source
+    for (int r = 0; r < discoveredTable_->rowCount(); ++r) {
+        if (discoveredTable_->item(r, 2)->text() == dev.ip &&
+            discoveredTable_->item(r, 3)->text() == QString::number(dev.port) &&
+            discoveredTable_->item(r, 0)->text() == dev.source) {
+            return;
+        }
+    }
+    const int row = discoveredTable_->rowCount();
+    discoveredTable_->insertRow(row);
+    discoveredTable_->setItem(row, 0, new QTableWidgetItem(dev.source));
+    discoveredTable_->setItem(row, 1, new QTableWidgetItem(dev.name));
+    discoveredTable_->setItem(row, 2, new QTableWidgetItem(dev.ip));
+    discoveredTable_->setItem(row, 3, new QTableWidgetItem(QString::number(dev.port)));
+    discoveredTable_->setItem(row, 4, new QTableWidgetItem(dev.protocol));
+    discoveredTable_->setItem(row, 5, new QTableWidgetItem(dev.details));
+}
+
+void ConnectionsModule::onConnectDiscovered() {
+    const int row = discoveredTable_->currentRow();
+    if (row < 0) return;
+
+    const QString ip = discoveredTable_->item(row, 2)->text();
+    const quint16 port = static_cast<quint16>(discoveredTable_->item(row, 3)->text().toInt());
+    const QString proto = discoveredTable_->item(row, 4)->text();
+
+    if (proto == QStringLiteral("MQTT")) {
+        emit openMqttBrokerRequested(ip, port > 0 ? port : 1883);
+        return;
+    }
+
+    TransportConfig cfg;
+    cfg.host = ip;
+    cfg.remotePort = port > 0 ? port : 5000;
+    cfg.localPort = cfg.remotePort;
+    cfg.kind = (proto == QStringLiteral("UDP")) ? TransportKind::Udp : TransportKind::TcpClient;
+    transportMgr_->startTransport(cfg);
 }
 
 } // namespace emb

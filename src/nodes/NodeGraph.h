@@ -1,0 +1,91 @@
+#pragma once
+
+#include "core/DataBus.h"
+#include "transports/MqttClient.h"
+#include "transports/TransportManager.h"
+
+#include <QHash>
+#include <QJSEngine>
+#include <QJsonObject>
+#include <QList>
+#include <QObject>
+#include <QString>
+#include <QTimer>
+#include <QVariantMap>
+
+namespace emb {
+
+struct FlowNode {
+    QString id;
+    QString type; // DataBusIn, SignalGen, GainOffset, LowpassIir, Threshold, JsScript, DataBusOut, TransportTx, MqttPub, DebugProbe
+    QString title;
+    double x = 0.0;
+    double y = 0.0;
+    QVariantMap params;
+    double lastValue = 0.0;
+    QString lastDisplay;
+    bool hasInputPort = true;
+    bool hasOutputPort = true;
+};
+
+struct FlowEdge {
+    QString id;
+    QString fromNodeId;
+    QString toNodeId;
+};
+
+/**
+ * Real-time dataflow execution engine supporting DataBus I/O, SignalGen, DSP,
+ * Threshold triggers, Transport/MQTT outputs, and live QJSEngine JS scripts.
+ */
+class FlowEngine : public QObject {
+    Q_OBJECT
+
+public:
+    explicit FlowEngine(DataBus *dataBus,
+                        TransportManager *transportMgr,
+                        MqttClient *mqttClient = nullptr,
+                        QObject *parent = nullptr);
+
+    QString addNode(const QString &type, double x, double y, const QVariantMap &params = {});
+    bool removeNode(const QString &nodeId);
+    QString addEdge(const QString &fromNodeId, const QString &toNodeId);
+    bool removeEdge(const QString &edgeId);
+    void clear();
+
+    FlowNode *findNode(const QString &nodeId);
+    const QList<FlowNode> &nodes() const { return nodes_; }
+    const QList<FlowEdge> &edges() const { return edges_; }
+
+    void setRunning(bool running);
+    bool isRunning() const { return tickTimer_->isActive(); }
+
+    // Execute one deterministic evaluation step (also called directly in unit tests)
+    void step(double simTimeSec = -1.0);
+
+    void loadExampleFlow();
+    QJsonObject toJson() const;
+    void fromJson(const QJsonObject &obj);
+
+signals:
+    void graphChanged();
+    void valuesUpdated();
+
+private:
+    static QString defaultTitleForType(const QString &type);
+    static QVariantMap defaultParamsForType(const QString &type);
+
+    DataBus *dataBus_;
+    TransportManager *transportMgr_;
+    MqttClient *mqttClient_;
+    QJSEngine jsEngine_;
+
+    QList<FlowNode> nodes_;
+    QList<FlowEdge> edges_;
+    QHash<QString, double> lpfState_;
+    QHash<QString, double> lastTxValue_;
+    int nextId_ = 1;
+    QTimer *tickTimer_ = nullptr;
+};
+
+} // namespace emb

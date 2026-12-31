@@ -25,6 +25,7 @@ find_package(Qt6 6.10 REQUIRED COMPONENTS
     Svg
     SvgWidgets
     OpenGLWidgets
+    Qml
 )
 
 find_package(Qt6 6.10 QUIET COMPONENTS Test)
@@ -45,20 +46,34 @@ target_link_libraries(qcustomplot PUBLIC
     Qt6::Widgets
     Qt6::PrintSupport
 )
-# Suppress third-party deprecation warnings from QCustomPlot 2.1.1 under Qt 6.10
 target_compile_options(qcustomplot PRIVATE
     $<$<CXX_COMPILER_ID:GNU,Clang>:-Wno-deprecated-declarations -Wno-unused-parameter>
 )
 
 # ---------------------------------------------------------------------------
-# Core Library: RingBuffer, DataBus, Decoders, Threaded Transports
-# (GUI-independent so unit tests and future headless tools can link cleanly)
+# Pure C++20 DSP Library (GUI-independent, zero Qt deps)
+# ---------------------------------------------------------------------------
+add_library(emb_dsp STATIC
+    src/dsp/FilterDesign.h
+    src/dsp/FilterDesign.cpp
+    src/dsp/FftEngine.h
+    src/dsp/FftEngine.cpp
+    src/dsp/AudioDsp.h
+    src/dsp/AudioDsp.cpp
+)
+target_include_directories(emb_dsp PUBLIC src)
+
+# ---------------------------------------------------------------------------
+# Core Library: RingBuffer, DataBus, Control Protocol, Decoders, Transports,
+# MQTT 3.1.1 Client, Network Finder, and Node Flow Engine
 # ---------------------------------------------------------------------------
 add_library(emb_core STATIC
     src/core/RingBuffer.h
     src/core/DataBus.h
     src/core/DataBus.cpp
     src/core/ModuleInterface.h
+    src/core/EmbeddedControlProtocol.h
+    src/core/EmbeddedControlProtocol.cpp
 
     src/decoders/IDecoder.h
     src/decoders/AsciiKvDecoder.h
@@ -77,16 +92,25 @@ add_library(emb_core STATIC
     src/transports/UdpTransport.cpp
     src/transports/TransportManager.h
     src/transports/TransportManager.cpp
+    src/transports/NetworkFinder.h
+    src/transports/NetworkFinder.cpp
+    src/transports/MqttClient.h
+    src/transports/MqttClient.cpp
+
+    src/nodes/NodeGraph.h
+    src/nodes/NodeGraph.cpp
 )
 target_include_directories(emb_core PUBLIC src)
 target_link_libraries(emb_core PUBLIC
+    emb_dsp
     Qt6::Core
     Qt6::SerialPort
     Qt6::Network
+    Qt6::Qml
 )
 
 # ---------------------------------------------------------------------------
-# GUI Application: VS Code-Style Workbench Shell & Views
+# GUI Application: VS Code-Style Workbench Shell & All 8 Live Views
 # ---------------------------------------------------------------------------
 qt_add_executable(EmbWorkbench
     src/app/main.cpp
@@ -106,10 +130,21 @@ qt_add_executable(EmbWorkbench
     src/views/ConnectionsView.cpp
     src/views/ChartView.h
     src/views/ChartView.cpp
+    src/views/MqttView.h
+    src/views/MqttView.cpp
+    src/views/FilterLabView.h
+    src/views/FilterLabView.cpp
+    src/views/DfsdmAudioView.h
+    src/views/DfsdmAudioView.cpp
+    src/views/LogsReplayView.h
+    src/views/LogsReplayView.cpp
     src/views/TerminalPanel.h
     src/views/TerminalPanel.cpp
-    src/views/PlaceholderView.h
-    src/views/PlaceholderView.cpp
+
+    src/nodes/NodeEditorView.h
+    src/nodes/NodeEditorView.cpp
+    src/dashboard/DashboardView.h
+    src/dashboard/DashboardView.cpp
 
     resources/resources.qrc
 )
@@ -117,6 +152,7 @@ qt_add_executable(EmbWorkbench
 target_include_directories(EmbWorkbench PRIVATE src)
 target_link_libraries(EmbWorkbench PRIVATE
     emb_core
+    emb_dsp
     qcustomplot
     Qt6::Widgets
     Qt6::Svg
@@ -130,11 +166,20 @@ set_target_properties(EmbWorkbench PROPERTIES
 )
 
 # ---------------------------------------------------------------------------
-# Unit Tests
+# Unit Tests (Core, DSP, MQTT & Node Flow)
 # ---------------------------------------------------------------------------
 if(Qt6Test_FOUND)
     enable_testing()
+
     add_executable(test_emb_core tests/test_core.cpp)
     target_link_libraries(test_emb_core PRIVATE emb_core Qt6::Test)
     add_test(NAME EmbCoreTests COMMAND test_emb_core)
+
+    add_executable(test_emb_dsp tests/test_dsp.cpp)
+    target_link_libraries(test_emb_dsp PRIVATE emb_dsp emb_core Qt6::Test)
+    add_test(NAME EmbDspTests COMMAND test_emb_dsp)
+
+    add_executable(test_emb_mqtt_nodes tests/test_mqtt_nodes.cpp)
+    target_link_libraries(test_emb_mqtt_nodes PRIVATE emb_core Qt6::Test)
+    add_test(NAME EmbMqttAndNodesTests COMMAND test_emb_mqtt_nodes)
 endif()

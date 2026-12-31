@@ -1,47 +1,35 @@
-<p align="center">
-  <h1 align="left">QtSerialMonitor </h1>
-  <p align="left">
-   <a href="https://github.com/mich-w/QtSerialMonitor/blob/master/LICENSE"> <img alt="license" src="https://img.shields.io/github/license/mich-w/QtSerialMonitor?style=flat-square">   </a>
-   <a href="https://github.com/mich-w/QtSerialMonitor/releases"> <img alt="downloads" src="https://img.shields.io/github/downloads/mich-w/QtSerialMonitor/total?style=flat-square"></a>
-   <a href="https://github.com/mich-w/QtSerialMonitor/releases"> <img alt="latest release" src="https://img.shields.io/github/v/release/mich-w/QtSerialMonitor?style=flat-square"></a>
-  </p>
-</p>
+# EmbWorkbench (Evolution of QtSerialMonitor)
 
-Universal serial monitor with data plotting capabilities, based on [Qt](https://www.qt.io/). Designed with all sorts of [Arduino](https://www.arduino.cc/) projects in mind, as a handy tool for debugging and experimentation :) 
+A multipurpose, VS Code–style embedded development workbench built with **Qt 6.10.3**, **C++20**, and **CMake**.
 
-<img src="https://raw.githubusercontent.com/mich-w/QtSerialMonitor/master/docs/_screenshots/Sines3.gif">
+## Key Capabilities
 
-**Features:**
-- In/out serial data terminal with command history,
-- UDP network protocol support,
-- Resizable UI widgets,
-- Data plotter with multiple graphs support and basic data filtering - uses [QCustomPlot](https://www.qcustomplot.com/),
-- Printer support, ability to save graph as image,
-- Read/write ".csv", ".txt" data logs,
-- many more...
+1. **Serial / TCP / UDP & Network Finder**: Threaded `QSerialPort` (up to 2+ Mbps), TCP Client & multi-client TCP Server, UDP Unicast/Broadcast, plus **Network Finder** (mDNS/DNS-SD discovery, UDP broadcast beacons, async LAN subnet port scanner with one-click connect).
+2. **Universal Multi-Interface Charts**: High-FPS min-max decimated `QCustomPlot` across *all* active interfaces via a unified `DataBus` (`serial://`, `tcp://`, `udp://`, `mqtt://`, `dfsdm://`, `flow://`, `sim://`), with Rolling Strip Chart, Triggered Oscilloscope, X-Y Phase mode, A/B Δt/Hz cursors, live Math channels, and PNG/CSV export.
+3. **MQTT 3.1.1 Client**: Portable dependency-free Qt6 client with TLS, authentication, hierarchical live Topic Tree, formatted JSON/UTF-8 payload inspector, one-click DataBus/Chart bridging, and command publisher.
+4. **FIR & IIR Filter Lab**: Pure C++20 `libembdsp` designer (Windowed-Sinc/Kaiser FIR; Butterworth/Chebyshev I/RBJ Notch & Peaking IIR SOS), Magnitude/Phase/Group Delay/Impulse/Step & Z-Plane Pole-Zero plots, `Float32`/`Q15`/`Q31` quantization analysis, **CMSIS-DSP** C header export, live MCU coefficient push, and synchronized **Raw vs. Hardware Filtered** residual viewer.
+5. **DFSDM Audio, Directional Source Mapping (DoA) & Noise Cancellation**: Live FFT spectrum + Thermal Waterfall Spectrogram, 360° **SRP-PHAT / GCC-PHAT** Polar DoA Radar with configurable MEMS mic array geometries, STM32 DFSDM/MEMS hardware controls with real-time 24-bit overflow calculator, hybrid Hardware/Software Noise Cancellation (NLMS, Spectral Subtraction, Wiener, Voice Bandpass), and multi-channel WAV export.
+6. **Node-RED–Style Visual Flow Editor**: Interactive node canvas with Bézier wiring, DataBus/Transport/MQTT nodes, DSP/Threshold blocks, and live **`QJSEngine` JavaScript function nodes** (`.flow.json`).
+7. **LabVIEW–Style Custom Dashboard Builder**: Switchable Edit/Run mode front panel with Radial Gauges, Glowing LEDs, Numeric LCDs, Live Waveform tiles, Control Sliders, and Command Buttons bound bidirectionally to DataBus channels and MCU transports (`.dashboard.json`).
+8. **Logs & Offline Replay + Project Workspaces**: Live multi-channel CSV/JSONL session recorder, offline replayer back into `DataBus`, and unified `.embproj.json` workspace save/load.
+9. **Firmware SDK**: Single-header C99/C11 [`firmware_sdk/emb_ctrl_proto.h`](firmware_sdk/emb_ctrl_proto.h) for STM32 / ESP32 binary CRC16 framing and remote control.
 
-<a href="https://github.com/mich-w/QtSerialMonitor/releases/download/v1.53/QtSerialMonitor_v1.53_win_x64.zip" download>Download QtSerialMonitor_v1.53_win_x64</a> 
--
----
+## Building (Qt 6.10.3 + CMake + C++20)
 
-**Work in progress:**
-  
-    - 3D Orientation Demo - for IMU testing (user will be able to toggle between chart view
-      and a simple 3D scene containing an object rotating accordingly to received roll,
-      pitch and yaw values, representing the sensor's orientation),
+```bash
+# Configure & build (adjust CMAKE_PREFIX_PATH in CMakePresets.json for your Qt 6.10.3 install)
+cmake --preset linux-qt6103-debug
+cmake --build --preset debug
 
-    - Improvements, fixes etc.
+# Run all unit tests (Core, DSP, MQTT & Node Flow)
+ctest --test-dir build/debug --output-on-failure
 
-----
+# Launch (optional --demo starts the built-in 200 Hz signal simulator)
+./build/debug/EmbWorkbench --demo
+```
 
-***Notes:***
-
-* The app uses a custom-written parser, which searches the incoming message for plottable data in form of label-value set. At the moment, all labels and values **must be separated with a whitespace** in order to be recognized. Its possible to use separators like "=" and "," - parser will be replace them with whitespace before processing. If no label is found, a generic name will be used i.e. "Graph 0".*
-
-        Examples of supported formats:
-
-        - "Roll = 1.23 Pitch = 45.6"
-        - "Voltage: 1.23 (tabulator) Output: 4.56"
-        - "1.23 4.56" (Graph 0 and Graph 1)
- 
-* Application uses QtSettings functionality and stores a simple .ini file on the hard drive in which it keeps its settings. Under Windows, the file should be located in *C:\ProgramData\QtSerialMonitor*. The settings are saved each time the app closes.
+## Shortcuts
+- `Ctrl+1` .. `Ctrl+8`: Switch Activity Bar modules
+- `Ctrl+B`: Toggle Primary Side Bar
+- `Ctrl+J`: Toggle Bottom Terminal / Hex / Output Panel
+- `Ctrl+S` / `Ctrl+O`: Save / Open `.embproj.json` Workspace Project
