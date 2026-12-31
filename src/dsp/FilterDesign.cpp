@@ -1,5 +1,8 @@
 #include "dsp/FilterDesign.h"
 
+#include <Eigen/Dense>
+#include <Eigen/Eigenvalues>
+
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
@@ -72,10 +75,36 @@ void populatePolesZeros(FilterDesignResult &res) {
     res.isStable = true;
 
     if (res.spec.filterClass == FilterClass::FIR) {
-        // FIR is always unconditionally stable (all poles at z = 0)
+        // FIR is unconditionally stable (poles at z = 0)
         res.poles.emplace_back(0.0, 0.0);
         res.maxPoleRadius = 0.0;
         res.isStable = true;
+
+        // Compute exact FIR Z-plane zeros via Eigen companion-matrix eigenvalues
+        const auto &h = res.firTaps;
+        int firstNz = 0;
+        int lastNz = static_cast<int>(h.size()) - 1;
+        while (firstNz < lastNz && std::abs(h[static_cast<std::size_t>(firstNz)]) < 1e-12) ++firstNz;
+        while (lastNz > firstNz && std::abs(h[static_cast<std::size_t>(lastNz)]) < 1e-12) --lastNz;
+        const int deg = lastNz - firstNz;
+        if (deg >= 1 && deg <= 80) {
+            Eigen::MatrixXd comp = Eigen::MatrixXd::Zero(deg, deg);
+            const double lead = h[static_cast<std::size_t>(firstNz)];
+            for (int i = 0; i < deg - 1; ++i) {
+                comp(i + 1, i) = 1.0;
+            }
+            for (int i = 0; i < deg; ++i) {
+                comp(0, i) = -h[static_cast<std::size_t>(firstNz + i + 1)] / lead;
+            }
+            Eigen::EigenSolver<Eigen::MatrixXd> solver(comp, false);
+            const auto eigs = solver.eigenvalues();
+            for (Eigen::Index i = 0; i < eigs.size(); ++i) {
+                const auto z = eigs[i];
+                if (std::isfinite(z.real()) && std::isfinite(z.imag()) && std::abs(z) < 5.0) {
+                    res.zeros.emplace_back(z.real(), z.imag());
+                }
+            }
+        }
         return;
     }
 
@@ -492,13 +521,19 @@ std::vector<double> FilterDesigner::applyFilter(const FilterDesignResult &filter
     if (filter.spec.filterClass == FilterClass::FIR) {
         const auto &h = filter.firTaps;
         const std::size_t M = h.size();
+        if (M == 0) return y;
+        Eigen::VectorXd hRev(static_cast<Eigen::Index>(M));
+        for (std::size_t k = 0; k < M; ++k) {
+            hRev[static_cast<Eigen::Index>(k)] = h[M - 1 - k];
+        }
+        Eigen::Map<const Eigen::VectorXd> xVec(input.data(), static_cast<Eigen::Index>(N));
         for (std::size_t n = 0; n < N; ++n) {
-            double acc = 0.0;
-            const std::size_t kMax = std::min(M, n + 1);
-            for (std::size_t k = 0; k < kMax; ++k) {
-                acc += h[k] * input[n - k];
+            if (n + 1 >= M) {
+                y[n] = xVec.segment(static_cast<Eigen::Index>(n + 1 - M), static_cast<Eigen::Index>(M)).dot(hRev);
+            } else {
+                const Eigen::Index len = static_cast<Eigen::Index>(n + 1);
+                y[n] = xVec.head(len).dot(hRev.tail(len));
             }
-            y[n] = acc;
         }
         return y;
     }

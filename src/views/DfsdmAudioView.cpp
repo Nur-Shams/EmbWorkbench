@@ -250,6 +250,7 @@ DfsdmAudioModule::DfsdmAudioModule(DataBus *dataBus, TransportManager *transport
     ncAlgoCombo_ = new QComboBox(ncGrp);
     ncAlgoCombo_->addItems({QStringLiteral("Spectral Subtraction"),
                             QStringLiteral("Wiener Filter"),
+                            QStringLiteral("RLS Adaptive (Eigen)"),
                             QStringLiteral("NLMS Adaptive (Ref Mic)"),
                             QStringLiteral("Voice Bandpass (250-3800 Hz)"),
                             QStringLiteral("Bypass (Raw)")});
@@ -418,8 +419,8 @@ void DfsdmAudioModule::onApplyNoiseToMcu() {
     if (sid.isEmpty()) return;
     NoiseCancelConfig cfg;
     cfg.runOnHardware = (ncTargetCombo_->currentIndex() == 1);
-    static const char *algos[] = {"spectral_sub", "wiener", "nlms", "bandpass", "bypass"};
-    cfg.algorithm = QString::fromLatin1(algos[qBound(0, ncAlgoCombo_->currentIndex(), 4)]);
+    static const char *algos[] = {"spectral_sub", "wiener", "rls", "nlms", "bandpass", "bypass"};
+    cfg.algorithm = QString::fromLatin1(algos[qBound(0, ncAlgoCombo_->currentIndex(), 5)]);
     cfg.suppressionDb = ncStrengthSpin_->value() * 10.0;
     transportMgr_->sendToTransport(sid, EmbeddedControlProtocol::makeNoiseCancelJson(cfg));
 }
@@ -460,9 +461,10 @@ void DfsdmAudioModule::onAudioTick() {
     // Noise cancellation
     static const dsp::NoiseAlgo algoMap[] = {
         dsp::NoiseAlgo::SpectralSubtraction, dsp::NoiseAlgo::WienerFilter,
-        dsp::NoiseAlgo::NlmsAdaptive, dsp::NoiseAlgo::VoiceBandpass, dsp::NoiseAlgo::Bypass
+        dsp::NoiseAlgo::RlsAdaptive, dsp::NoiseAlgo::NlmsAdaptive,
+        dsp::NoiseAlgo::VoiceBandpass, dsp::NoiseAlgo::Bypass
     };
-    const auto algo = algoMap[qBound(0, ncAlgoCombo_->currentIndex(), 4)];
+    const auto algo = algoMap[qBound(0, ncAlgoCombo_->currentIndex(), 5)];
     const auto ncOut = dsp::NoiseCanceller::process(
         channels[0], channels.size() > 1 ? channels[1] : channels[0],
         fs, algo, 32, 0.08, ncStrengthSpin_->value());

@@ -34,7 +34,7 @@ ChartModule::ChartModule(DataBus *dataBus, QWidget *parent)
     sbLayout->addWidget(channelList_, 1);
 
     // Display Mode
-    auto *modeGroup = new QGroupBox(QStringLiteral("Plot Mode & Window"), sbInner);
+    auto *modeGroup = new QGroupBox(QStringLiteral("Plot Mode && Window"), sbInner);
     auto *modeForm = new QFormLayout(modeGroup);
     modeForm->setSpacing(6);
 

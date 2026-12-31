@@ -26,6 +26,7 @@ private slots:
         const auto ideal = FilterDesigner::design(spec);
         QVERIFY(ideal.isStable);
         QCOMPARE(ideal.firTaps.size(), std::size_t{51});
+        QVERIFY2(ideal.zeros.size() >= 40, "Eigen companion-matrix solver should produce FIR Z-plane zeros");
 
         // Passband near DC (~0 dB), stopband at 350 Hz (< -45 dB)
         const double dcGainDb = 20.0 * std::log10(std::abs(FilterDesigner::evaluateAt(ideal, 0.0)));
@@ -127,6 +128,9 @@ private slots:
 
         const auto nlms = NoiseCanceller::process(primary, noise, fs, NoiseAlgo::NlmsAdaptive, 16, 0.2);
         QVERIFY(nlms.snrImprovementDb > 3.0);
+
+        const auto rls = NoiseCanceller::process(primary, noise, fs, NoiseAlgo::RlsAdaptive, 16, 0.2);
+        QVERIFY2(rls.snrImprovementDb > 5.0, qPrintable(QString::number(rls.snrImprovementDb)));
 
         QTemporaryDir tmp;
         const std::string wavPath = (tmp.path() + QStringLiteral("/test.wav")).toStdString();

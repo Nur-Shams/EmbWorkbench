@@ -1,6 +1,5 @@
 #pragma once
 
-#include <QButtonGroup>
 #include <QList>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -9,7 +8,9 @@
 namespace emb {
 
 /**
- * VS Code-style vertical Activity Bar with crisp SVG icons and an active left indicator strip.
+ * Qt Creator-style vertical Mode Selector bar:
+ * 74px wide charcoal strip with crisp SVG icons ABOVE compact mode labels,
+ * subtle horizontal dividers, and Qt Creator active highlight styling.
  */
 class ActivityBar : public QWidget {
     Q_OBJECT
@@ -17,7 +18,10 @@ class ActivityBar : public QWidget {
 public:
     explicit ActivityBar(QWidget *parent = nullptr);
 
-    int addActivity(const QString &id, const QString &tooltip, const QString &svgMarkup);
+    int addActivity(const QString &id,
+                    const QString &shortLabel,
+                    const QString &tooltip,
+                    const QString &svgMarkup);
     void setActiveIndex(int index);
     int activeIndex() const;
 

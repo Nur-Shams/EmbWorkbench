@@ -66,6 +66,7 @@ public:
 enum class NoiseAlgo {
     Bypass,
     NlmsAdaptive,
+    RlsAdaptive,
     SpectralSubtraction,
     WienerFilter,
     VoiceBandpass

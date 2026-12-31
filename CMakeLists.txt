@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(EmbWorkbench
-    VERSION 0.1.0
+    VERSION 0.2.0
     DESCRIPTION "Multipurpose Embedded Development Workbench"
     LANGUAGES CXX
 )
@@ -30,6 +30,25 @@ find_package(Qt6 6.10 REQUIRED COMPONENTS
 
 find_package(Qt6 6.10 QUIET COMPONENTS Test)
 
+# Eigen 3.4 header-only linear algebra & DSP library (system package or FetchContent)
+find_package(Eigen3 3.4 QUIET NO_MODULE)
+if(NOT Eigen3_FOUND)
+    include(FetchContent)
+    FetchContent_Declare(
+        eigen
+        URL https://gitlab.com/libeigen/eigen/-/archive/3.4.0/eigen-3.4.0.tar.gz
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    )
+    FetchContent_GetProperties(eigen)
+    if(NOT eigen_POPULATED)
+        FetchContent_Populate(eigen)
+    endif()
+    add_library(Eigen3::Eigen INTERFACE IMPORTED)
+    set_target_properties(Eigen3::Eigen PROPERTIES
+        INTERFACE_INCLUDE_DIRECTORIES "${eigen_SOURCE_DIR}"
+    )
+endif()
+
 qt_standard_project_setup()
 
 # ---------------------------------------------------------------------------
@@ -51,7 +70,7 @@ target_compile_options(qcustomplot PRIVATE
 )
 
 # ---------------------------------------------------------------------------
-# Pure C++20 DSP Library (GUI-independent, zero Qt deps)
+# Pure C++20 DSP Library powered by Eigen 3.4 (GUI-independent, zero Qt deps)
 # ---------------------------------------------------------------------------
 add_library(emb_dsp STATIC
     src/dsp/FilterDesign.h
@@ -62,6 +81,7 @@ add_library(emb_dsp STATIC
     src/dsp/AudioDsp.cpp
 )
 target_include_directories(emb_dsp PUBLIC src)
+target_link_libraries(emb_dsp PUBLIC Eigen3::Eigen)
 
 # ---------------------------------------------------------------------------
 # Core Library: RingBuffer, DataBus, Control Protocol, Decoders, Transports,
@@ -110,7 +130,7 @@ target_link_libraries(emb_core PUBLIC
 )
 
 # ---------------------------------------------------------------------------
-# GUI Application: VS Code-Style Workbench Shell & All 8 Live Views
+# GUI Application: Qt Creator-Style Frameless Workbench & Unified Modes
 # ---------------------------------------------------------------------------
 qt_add_executable(EmbWorkbench
     src/app/main.cpp
@@ -126,6 +146,8 @@ qt_add_executable(EmbWorkbench
     src/widgets/Highlighter.h
     src/widgets/Highlighter.cpp
 
+    src/views/ConnectChartView.h
+    src/views/ConnectChartView.cpp
     src/views/ConnectionsView.h
     src/views/ConnectionsView.cpp
     src/views/ChartView.h
@@ -178,7 +200,7 @@ set_target_properties(EmbWorkbench PROPERTIES
 )
 
 # ---------------------------------------------------------------------------
-# Unit Tests (Core, DSP, MQTT & Node Flow)
+# Unit Tests (Core, DSP/Eigen, MQTT & Node Flow)
 # ---------------------------------------------------------------------------
 if(Qt6Test_FOUND)
     enable_testing()

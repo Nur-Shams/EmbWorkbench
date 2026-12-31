@@ -3,6 +3,8 @@
 #include "dsp/FftEngine.h"
 #include "dsp/FilterDesign.h"
 
+#include <Eigen/Dense>
+
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -252,6 +254,28 @@ NoiseCancelResult NoiseCanceller::process(const std::vector<double> &primary,
                     w[static_cast<std::size_t>(k)] += step * err * reference[n - static_cast<std::size_t>(k)];
                 }
             }
+        }
+    } else if (algo == NoiseAlgo::RlsAdaptive && reference.size() == N) {
+        // Eigen-accelerated Recursive Least Squares (RLS) adaptive noise canceller
+        const int L = std::clamp(taps, 4, 64);
+        const double lambda = 0.992;
+        const double invLambda = 1.0 / lambda;
+        Eigen::VectorXd w = Eigen::VectorXd::Zero(L);
+        Eigen::MatrixXd P = Eigen::MatrixXd::Identity(L, L) * 100.0;
+        Eigen::VectorXd x(L);
+        res.cleaned.resize(N);
+
+        for (std::size_t n = 0; n < N; ++n) {
+            for (int k = 0; k < L; ++k) {
+                x[k] = (n >= static_cast<std::size_t>(k)) ? reference[n - static_cast<std::size_t>(k)] : 0.0;
+            }
+            const Eigen::VectorXd Px = P * x;
+            const double denom = lambda + x.dot(Px);
+            const Eigen::VectorXd kGain = Px / std::max(1e-12, denom);
+            const double err = primary[n] - w.dot(x);
+            res.cleaned[n] = err;
+            w.noalias() += kGain * err;
+            P.noalias() = (P - kGain * Px.transpose()) * invLambda;
         }
     } else if (algo == NoiseAlgo::SpectralSubtraction || algo == NoiseAlgo::WienerFilter) {
         const std::size_t nFft = FftEngine::nextPowerOfTwo(N);

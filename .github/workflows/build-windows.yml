@@ -1,4 +1,4 @@
-name: Build & Release Windows x64 EXE (Qt 6.10.3)
+name: Build & Release Windows x64 Installer + Portable (Qt 6.10.3)
 
 on:
   push:
@@ -35,14 +35,12 @@ jobs:
         with:
           arch: x64
 
-      - name: Configure CMake (Release)
+      - name: Configure CMake (Release + Eigen 3.4)
         shell: pwsh
         run: |
-          cmake -B build-win -G Ninja `
-            -DCMAKE_BUILD_TYPE=Release `
-            -DCMAKE_PREFIX_PATH="$env:Qt6_DIR"
+          cmake -B build-win -G Ninja -DCMAKE_BUILD_TYPE=Release
 
-      - name: Build EmbWorkbench.exe and Unit Tests
+      - name: Build EmbWorkbench and Unit Tests
         shell: pwsh
         run: cmake --build build-win --parallel
 
@@ -50,47 +48,57 @@ jobs:
         shell: pwsh
         run: ctest --test-dir build-win --output-on-failure
 
-      - name: Package Portable Windows x64 Bundle (windeployqt)
+      - name: Package Portable ZIP and Windows Setup Installer
         shell: pwsh
         run: |
-          $ver = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "v0.1.0-dev" }
-          $zipName = "EmbWorkbench-$ver-win64-qt6.10.3.zip"
+          $ver = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "v0.2.0-dev" }
+          $verNum = $ver.TrimStart('v')
+          $zipName = "EmbWorkbench-$ver-win64-portable.zip"
+          $setupBase = "EmbWorkbench-$ver-win64-setup"
+          $setupName = "$setupBase.exe"
           echo "ZIP_NAME=$zipName" >> $env:GITHUB_ENV
+          echo "SETUP_NAME=$setupName" >> $env:GITHUB_ENV
+
           New-Item -ItemType Directory -Force -Path dist/EmbWorkbench-win64 | Out-Null
           Copy-Item build-win/EmbWorkbench.exe dist/EmbWorkbench-win64/
           Copy-Item README.md dist/EmbWorkbench-win64/
           Copy-Item LICENSE dist/EmbWorkbench-win64/
           Copy-Item -Recurse firmware_sdk dist/EmbWorkbench-win64/
           windeployqt.exe --release --no-translations --compiler-runtime dist/EmbWorkbench-win64/EmbWorkbench.exe
-          Compress-Archive -Path dist/EmbWorkbench-win64/* -DestinationPath $zipName -Force
 
-      - name: Upload Windows EXE Portable ZIP Artifact
+          # 1. Portable ZIP bundle
+          Compress-Archive -Path dist/EmbWorkbench-win64/* -DestinationPath "dist/$zipName" -Force
+
+          # 2. Windows Installer via Inno Setup (preinstalled on windows-latest)
+          iscc.exe "/DAppVersion=$verNum" "/DOutputBaseName=$setupBase" packaging/windows/EmbWorkbench.iss
+
+      - name: Upload Windows Installer & Portable ZIP Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: EmbWorkbench-win64-qt6.10.3
-          path: ${{ env.ZIP_NAME }}
+          name: EmbWorkbench-win64-packages
+          path: |
+            dist/${{ env.ZIP_NAME }}
+            dist/${{ env.SETUP_NAME }}
           retention-days: 90
 
-      - name: Publish GitHub Release on Version Tag
+      - name: Publish GitHub Release (Installer + Portable Only)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          name: "EmbWorkbench ${{ github.ref_name }} (Windows x64 - Qt 6.10.3)"
+          name: "EmbWorkbench ${{ github.ref_name }} (Windows x64)"
           generate_release_notes: true
           body: |
-            ### EmbWorkbench ${{ github.ref_name }} (Qt 6.10.3 / Windows x64)
+            ### EmbWorkbench ${{ github.ref_name }} (Windows x64 — Qt 6.10.3 + Eigen 3.4)
 
-            Portable self-contained Windows x64 build of **EmbWorkbench** with all 8 modules:
-            - Serial / TCP / UDP & Network Finder (mDNS, UDP beacon, LAN scanner)
-            - Universal Multi-Interface Charts & Triggered Oscilloscope
-            - MQTT 3.1.1 Client (Topic Tree, Payload Inspector, DataBus bridge)
-            - FIR & IIR Filter Lab (`libembdsp`, Pole-Zero, Q15/Q31 quantization, CMSIS-DSP export, Raw vs. HW Filtered viewer)
-            - DFSDM Audio Spectrum, Thermal Waterfall, 360° SRP-PHAT DoA Polar Radar, MEMS/DFSDM Controls & Noise Cancellation
-            - Node-RED Visual Flow Editor (with `QJSEngine` JavaScript nodes)
-            - LabVIEW-Style Custom Control Dashboard Builder
-            - Multi-Channel Session Logs & Offline Replay + `firmware_sdk/emb_ctrl_proto.h`
+            Choose your preferred Windows x64 package below:
+            - **Installer (`${{ env.SETUP_NAME }}`)** — Standard Windows Setup wizard with Start Menu shortcut, optional Desktop icon, and uninstaller.
+            - **Portable (`${{ env.ZIP_NAME }}`)** — Self-contained ZIP archive; extract anywhere and run `EmbWorkbench.exe` without installation.
 
-            **Quick Start:** Download `${{ env.ZIP_NAME }}`, extract anywhere, and run `EmbWorkbench.exe` (or `EmbWorkbench.exe --demo` for built-in test signals).
+            **Highlights:**
+            - Qt Creator–style Flat Dark/Light UI with frameless custom menu-bar controls
+            - Unified **Monitor** mode combining Serial / TCP / UDP, Network Finder, and Live Charts/Oscilloscope
+            - MQTT 3.1.1 Client, Eigen-powered FIR/IIR Filter Lab, DFSDM Audio Spectrum + 360° DoA + Eigen RLS Noise Cancellation, Node-RED Flow Editor, LabVIEW Custom Dashboard, and Logs/Replay
+            - Credits: **Md. Nur A Shams** (`nurashams313@gmail.com`)
           files: |
-            ${{ env.ZIP_NAME }}
-            build-win/EmbWorkbench.exe
+            dist/${{ env.SETUP_NAME }}
+            dist/${{ env.ZIP_NAME }}

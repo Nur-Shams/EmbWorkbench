@@ -9,14 +9,16 @@
 
 #include <QLabel>
 #include <QMainWindow>
+#include <QPoint>
 #include <QSplitter>
 #include <QStackedWidget>
+#include <QToolButton>
 #include <memory>
 #include <vector>
 
 namespace emb {
 
-class ChartModule;
+class ConnectChartModule;
 class MqttModule;
 class FilterLabModule;
 class DfsdmAudioModule;
@@ -30,16 +32,24 @@ public:
     explicit WorkbenchWindow(ThemeManager *themeManager, QWidget *parent = nullptr);
     ~WorkbenchWindow() override;
 
-    void registerModule(std::unique_ptr<IWorkbenchModule> module);
+    void registerModule(std::unique_ptr<IWorkbenchModule> module, const QString &shortLabel);
     void selectModule(int index);
 
     DataBus *dataBus() const { return dataBus_; }
     TransportManager *transportManager() const { return transportMgr_; }
 
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void changeEvent(QEvent *event) override;
+
 private slots:
     void onActivitySelected(int index);
     void onToggleSideBar();
     void onToggleBottomPanel();
+    void onToggleMaximizeRestore();
+    void onShowAboutCredits();
     void onThroughputUpdated(const emb::ThroughputStats &stats);
     void onChannelCountChanged();
     void onSaveWorkspaceProject();
@@ -49,6 +59,9 @@ private:
     void setupMenuBar();
     void setupStatusBar();
     void registerDefaultModules();
+    void updateMaximizeButtonIcon();
+    Qt::Edges hitTestEdges(const QPoint &pos) const;
+    static QIcon makeWindowControlIcon(const QString &svg, const QColor &color);
 
     ThemeManager *themeManager_;
     DataBus *dataBus_ = nullptr;
@@ -63,12 +76,18 @@ private:
     QSplitter *mainHorizontalSplitter_ = nullptr;
     QSplitter *centerVerticalSplitter_ = nullptr;
 
+    // Frameless top-right window controls on menu bar
+    QToolButton *minBtn_ = nullptr;
+    QToolButton *maxBtn_ = nullptr;
+    QToolButton *closeBtn_ = nullptr;
+
+    // Status bar widgets
     QLabel *statusConnLabel_ = nullptr;
     QLabel *statusRateLabel_ = nullptr;
     QLabel *statusChannelsLabel_ = nullptr;
     QLabel *statusQtLabel_ = nullptr;
 
-    ChartModule *chartModulePtr_ = nullptr;
+    ConnectChartModule *connectChartPtr_ = nullptr;
     MqttModule *mqttModulePtr_ = nullptr;
     FilterLabModule *filterLabPtr_ = nullptr;
     DfsdmAudioModule *dfsdmModulePtr_ = nullptr;
