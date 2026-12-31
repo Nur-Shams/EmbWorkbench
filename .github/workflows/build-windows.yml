@@ -48,9 +48,7 @@ jobs:
 
       - name: Run Unit Tests
         shell: pwsh
-        run: |
-          $env:PATH = "$env:Qt6_DIR\bin;$env:PATH"
-          ctest --test-dir build-win --output-on-failure
+        run: ctest --test-dir build-win --output-on-failure
 
       - name: Package Portable Windows x64 Bundle (windeployqt)
         shell: pwsh
@@ -63,7 +61,7 @@ jobs:
           Copy-Item README.md dist/EmbWorkbench-win64/
           Copy-Item LICENSE dist/EmbWorkbench-win64/
           Copy-Item -Recurse firmware_sdk dist/EmbWorkbench-win64/
-          & "$env:Qt6_DIR\bin\windeployqt.exe" --release --no-translations --compiler-runtime dist/EmbWorkbench-win64/EmbWorkbench.exe
+          windeployqt.exe --release --no-translations --compiler-runtime dist/EmbWorkbench-win64/EmbWorkbench.exe
           Compress-Archive -Path dist/EmbWorkbench-win64/* -DestinationPath $zipName -Force
 
       - name: Upload Windows EXE Portable ZIP Artifact
