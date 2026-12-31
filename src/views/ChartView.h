@@ -99,6 +99,7 @@ private:
     QHash<QString, QListWidgetItem *> channelItems_;
     bool isDarkTheme_ = true;
     int colorCounter_ = 0;
+    int sidebarUpdateDivider_ = 0;
 };
 
 } // namespace emb

@@ -22,8 +22,8 @@ ChartModule::ChartModule(DataBus *dataBus, QWidget *parent)
     sbScroll->setFrameShape(QFrame::NoFrame);
     auto *sbInner = new QWidget(sbScroll);
     auto *sbLayout = new QVBoxLayout(sbInner);
-    sbLayout->setContentsMargins(10, 10, 10, 10);
-    sbLayout->setSpacing(8);
+    sbLayout->setContentsMargins(6, 6, 6, 6);
+    sbLayout->setSpacing(6);
 
     auto *sbTitle = new QLabel(QStringLiteral("DATABUS CHANNELS"), sbInner);
     sbTitle->setStyleSheet(QStringLiteral("font-size: 11px; font-weight: 600; color: #9e9e9e;"));
@@ -139,6 +139,10 @@ ChartModule::ChartModule(DataBus *dataBus, QWidget *parent)
 
     plot_ = new QCustomPlot(mainView_);
     plot_->setInteractions(QCP::iRangeDrag | QCP::iRangeZoom | QCP::iSelectPlottables);
+    plot_->setPlottingHint(QCP::phFastPolylines, true);
+    plot_->setPlottingHint(QCP::phCacheLabels, true);
+    plot_->setNotAntialiasedElements(QCP::aePlottables | QCP::aeGrid | QCP::aeSubGrid);
+    plot_->setNoAntialiasingOnDrag(true);
     plot_->legend->setVisible(true);
     plot_->xAxis->setLabel(QStringLiteral("Time (s)"));
     plot_->yAxis->setLabel(QStringLiteral("Amplitude"));
@@ -208,7 +212,8 @@ ChartModule::ChartModule(DataBus *dataBus, QWidget *parent)
     }
 
     renderTimer_ = new QTimer(this);
-    renderTimer_->setInterval(33);
+    renderTimer_->setTimerType(Qt::PreciseTimer);
+    renderTimer_->setInterval(16); // Smooth 60 FPS UI render loop
     connect(renderTimer_, &QTimer::timeout, this, &ChartModule::onRenderTick);
     renderTimer_->start();
 }
@@ -290,7 +295,8 @@ void ChartModule::onChannelAdded(const QString &uri) {
     const QColor col = colorForIndex(colorCounter_++);
     QCPGraph *graph = plot_->addGraph();
     graph->setName(uri);
-    graph->setPen(QPen(col, 1.8));
+    graph->setPen(QPen(col, 1.5));
+    graph->setAdaptiveSampling(true);
     graphs_.insert(uri, graph);
 
     auto *item = new QListWidgetItem(uri, channelList_);
@@ -428,6 +434,9 @@ void ChartModule::onRenderTick() {
     double maxY = -1e30;
     bool hasAnyPoint = false;
 
+    const bool updateSidebarText = ((++sidebarUpdateDivider_ % 12) == 0);
+    const std::size_t maxSnapPts = static_cast<std::size_t>(qBound(300, plot_->width() * 2, 1600));
+
     for (auto it = graphs_.constBegin(); it != graphs_.constEnd(); ++it) {
         const QString &uri = it.key();
         QCPGraph *graph = it.value();
@@ -436,8 +445,8 @@ void ChartModule::onRenderTick() {
         const bool visible = item && item->checkState() == Qt::Checked;
         graph->setVisible(visible);
 
-        const auto st = dataBus_->channelStats(uri);
-        if (item) {
+        if (updateSidebarText && item && channelList_->isVisible()) {
+            const auto st = dataBus_->channelStats(uri);
             item->setText(QStringLiteral("%1\n  %2  (%3 Hz)")
                               .arg(uri)
                               .arg(st.latestValue, 0, 'f', 3)
@@ -446,7 +455,7 @@ void ChartModule::onRenderTick() {
 
         if (!visible) continue;
 
-        const auto pts = dataBus_->snapshot(uri, 2500, windowSec);
+        const auto pts = dataBus_->snapshot(uri, maxSnapPts, windowSec);
         if (pts.empty()) continue;
 
         QVector<double> xs, ys;

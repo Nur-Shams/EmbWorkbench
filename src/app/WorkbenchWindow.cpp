@@ -59,8 +59,9 @@ WorkbenchWindow::WorkbenchWindow(ThemeManager *themeManager, QWidget *parent)
     // Qt Creator Navigation Side Bar
     sideBarContainer_ = new QWidget(mainHorizontalSplitter_);
     sideBarContainer_->setObjectName(QStringLiteral("SideBarContainer"));
-    sideBarContainer_->setMinimumWidth(240);
-    sideBarContainer_->setMaximumWidth(420);
+    sideBarContainer_->setAttribute(Qt::WA_StyledBackground, true);
+    sideBarContainer_->setMinimumWidth(210);
+    sideBarContainer_->setMaximumWidth(380);
     auto *sideVBox = new QVBoxLayout(sideBarContainer_);
     sideVBox->setContentsMargins(0, 0, 0, 0);
     sideVBox->setSpacing(0);
@@ -78,19 +79,19 @@ WorkbenchWindow::WorkbenchWindow(ThemeManager *themeManager, QWidget *parent)
 
     workspaceStack_ = new QStackedWidget(centerVerticalSplitter_);
     terminalPanel_ = new TerminalPanel(transportMgr_, centerVerticalSplitter_);
-    terminalPanel_->setMinimumHeight(140);
+    terminalPanel_->setMinimumHeight(120);
 
     centerVerticalSplitter_->addWidget(workspaceStack_);
     centerVerticalSplitter_->addWidget(terminalPanel_);
     centerVerticalSplitter_->setStretchFactor(0, 3);
     centerVerticalSplitter_->setStretchFactor(1, 1);
-    centerVerticalSplitter_->setSizes({610, 200});
+    centerVerticalSplitter_->setSizes({630, 180});
 
     mainHorizontalSplitter_->addWidget(sideBarContainer_);
     mainHorizontalSplitter_->addWidget(centerVerticalSplitter_);
     mainHorizontalSplitter_->setStretchFactor(0, 0);
     mainHorizontalSplitter_->setStretchFactor(1, 1);
-    mainHorizontalSplitter_->setSizes({290, 1050});
+    mainHorizontalSplitter_->setSizes({260, 1090});
 
     rootHBox->addWidget(mainHorizontalSplitter_, 1);
     setCentralWidget(central);
@@ -135,11 +136,12 @@ QIcon WorkbenchWindow::makeWindowControlIcon(const QString &svg, const QColor &c
     QString colored = svg;
     colored.replace(QStringLiteral("currentColor"), color.name());
     QSvgRenderer r(colored.toUtf8());
-    QPixmap pm(24, 24);
+    QPixmap pm(36, 36);
+    pm.setDevicePixelRatio(2.0);
     pm.fill(Qt::transparent);
-    QPainter p(&pm);
-    p.setRenderHint(QPainter::Antialiasing, true);
-    r.render(&p, QRectF(5, 5, 14, 14));
+    QPainter painter(&pm);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    r.render(&painter, QRectF(1, 1, 16, 16));
     return QIcon(pm);
 }
 
@@ -151,10 +153,10 @@ void WorkbenchWindow::setupMenuBar() {
     // Top-left brand badge on menu bar
     auto *brandWidget = new QWidget(mb);
     auto *brandLayout = new QHBoxLayout(brandWidget);
-    brandLayout->setContentsMargins(10, 0, 12, 0);
+    brandLayout->setContentsMargins(8, 0, 10, 0);
     brandLayout->setSpacing(6);
     auto *iconLbl = new QLabel(brandWidget);
-    iconLbl->setPixmap(QIcon(QStringLiteral(":/QtSM.ico")).pixmap(18, 18));
+    iconLbl->setPixmap(QIcon(QStringLiteral(":/QtSM.ico")).pixmap(16, 16));
     auto *titleLbl = new QLabel(QStringLiteral("EmbWorkbench"), brandWidget);
     titleLbl->setStyleSheet(QStringLiteral("font-weight: 700; color: #41cd52; background: transparent;"));
     brandLayout->addWidget(iconLbl);
@@ -194,7 +196,7 @@ void WorkbenchWindow::setupMenuBar() {
     auto *creditsAct = helpMenu->addAction(QStringLiteral("About && Credits..."));
     connect(creditsAct, &QAction::triggered, this, &WorkbenchWindow::onShowAboutCredits);
 
-    // Top-right frameless window control buttons (Minimize / Maximize / Close)
+    // Top-right frameless window control buttons (full Windows-standard clickable targets & crisp 16-18px glyphs)
     auto *winControls = new QWidget(mb);
     auto *ctrlLayout = new QHBoxLayout(winControls);
     ctrlLayout->setContentsMargins(0, 0, 0, 0);
@@ -202,23 +204,26 @@ void WorkbenchWindow::setupMenuBar() {
 
     const QString btnCss = QStringLiteral(
         "QToolButton { background: transparent; border: none; padding: 0px; }"
-        "QToolButton:hover { background-color: rgba(255,255,255,0.12); }");
+        "QToolButton:hover { background-color: rgba(255,255,255,0.14); }");
     const QString closeCss = QStringLiteral(
         "QToolButton { background: transparent; border: none; padding: 0px; }"
         "QToolButton:hover { background-color: #e81123; }");
 
     minBtn_ = new QToolButton(winControls);
-    minBtn_->setFixedSize(42, 32);
+    minBtn_->setFixedSize(46, 30);
+    minBtn_->setIconSize(QSize(18, 18));
     minBtn_->setToolTip(QStringLiteral("Minimize"));
     minBtn_->setStyleSheet(btnCss);
 
     maxBtn_ = new QToolButton(winControls);
-    maxBtn_->setFixedSize(42, 32);
+    maxBtn_->setFixedSize(46, 30);
+    maxBtn_->setIconSize(QSize(18, 18));
     maxBtn_->setToolTip(QStringLiteral("Maximize / Restore"));
     maxBtn_->setStyleSheet(btnCss);
 
     closeBtn_ = new QToolButton(winControls);
-    closeBtn_->setFixedSize(44, 32);
+    closeBtn_->setFixedSize(48, 30);
+    closeBtn_->setIconSize(QSize(18, 18));
     closeBtn_->setToolTip(QStringLiteral("Close"));
     closeBtn_->setStyleSheet(closeCss);
 
@@ -235,23 +240,24 @@ void WorkbenchWindow::setupMenuBar() {
 
 void WorkbenchWindow::updateMaximizeButtonIcon() {
     if (!minBtn_ || !maxBtn_ || !closeBtn_) return;
-    const QColor fg = themeManager_->isDark() ? QColor(0xd8, 0xd8, 0xd8) : QColor(0x2b, 0x2b, 0x2b);
+    const QColor fg = themeManager_->isDark() ? QColor(0xe6, 0xe8, 0xec) : QColor(0x22, 0x25, 0x2a);
 
     minBtn_->setIcon(makeWindowControlIcon(
-        QStringLiteral("<svg viewBox='0 0 24 24' stroke='currentColor' stroke-width='2'><line x1='5' y1='12' x2='19' y2='12'/></svg>"),
+        QStringLiteral("<svg viewBox='0 0 24 24' stroke='currentColor' stroke-width='2.2' stroke-linecap='round'>"
+                       "<line x1='4' y1='13' x2='20' y2='13'/></svg>"),
         fg));
 
     const QString maxSvg = isMaximized()
-        ? QStringLiteral("<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'>"
-                         "<rect x='5' y='8' width='11' height='11' rx='1'/>"
-                         "<path d='M8 8V5h11v11h-3'/></svg>")
-        : QStringLiteral("<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'>"
-                         "<rect x='5' y='5' width='14' height='14' rx='1'/></svg>");
+        ? QStringLiteral("<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.0'>"
+                         "<rect x='4' y='7' width='12' height='12' rx='1'/>"
+                         "<path d='M8 7V4h12v12h-3'/></svg>")
+        : QStringLiteral("<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.0'>"
+                         "<rect x='4' y='4' width='16' height='16' rx='1.2'/></svg>");
     maxBtn_->setIcon(makeWindowControlIcon(maxSvg, fg));
 
     closeBtn_->setIcon(makeWindowControlIcon(
-        QStringLiteral("<svg viewBox='0 0 24 24' stroke='currentColor' stroke-width='2' stroke-linecap='round'>"
-                       "<line x1='6' y1='6' x2='18' y2='18'/><line x1='18' y1='6' x2='6' y2='18'/></svg>"),
+        QStringLiteral("<svg viewBox='0 0 24 24' stroke='currentColor' stroke-width='2.2' stroke-linecap='round'>"
+                       "<line x1='5' y1='5' x2='19' y2='19'/><line x1='19' y1='5' x2='5' y2='19'/></svg>"),
         fg));
 }
 

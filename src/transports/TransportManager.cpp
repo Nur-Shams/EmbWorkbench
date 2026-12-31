@@ -24,7 +24,8 @@ TransportManager::TransportManager(DataBus *dataBus, QObject *parent)
     statsTimer_->start();
 
     simTimer_ = new QTimer(this);
-    simTimer_->setInterval(20); // 50 Hz ticks, 4 samples/tick = 200 Hz synthetic telemetry
+    simTimer_->setTimerType(Qt::PreciseTimer);
+    simTimer_->setInterval(10); // 100 Hz ticks, 2 samples/tick = smooth 200 Hz telemetry
     connect(simTimer_, &QTimer::timeout, this, &TransportManager::onSimulatorTick);
 }
 
@@ -247,12 +248,12 @@ void TransportManager::onSimulatorTick() {
     std::vector<SamplePoint> rawBatch;
     std::vector<SamplePoint> filteredBatch;
     std::vector<SamplePoint> residualBatch;
-    rawBatch.reserve(4);
-    filteredBatch.reserve(4);
-    residualBatch.reserve(4);
+    rawBatch.reserve(2);
+    filteredBatch.reserve(2);
+    residualBatch.reserve(2);
 
-    for (int i = 0; i < 4; ++i) {
-        const double t = baseTs - (3 - i) * dt;
+    for (int i = 0; i < 2; ++i) {
+        const double t = baseTs - (1 - i) * dt;
         const double clean = std::sin(2.0 * std::numbers::pi * 1.2 * simPhase_);
         const double noise = 0.28 * std::sin(2.0 * std::numbers::pi * 18.5 * simPhase_)
                            + 0.14 * std::cos(2.0 * std::numbers::pi * 43.0 * simPhase_);

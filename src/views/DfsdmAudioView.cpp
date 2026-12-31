@@ -426,7 +426,7 @@ void DfsdmAudioModule::onApplyNoiseToMcu() {
 }
 
 void DfsdmAudioModule::onAudioTick() {
-    if (!simEnableCheck_->isChecked()) return;
+    if (!simEnableCheck_->isChecked() || !mainView_->isVisible()) return;
 
     const auto dfsdmInfo = dsp::DfsdmCalculator::analyze(
         pdmClockSpin_->value(), sincOrderCombo_->currentIndex(),

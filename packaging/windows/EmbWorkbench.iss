@@ -1,6 +1,6 @@
 ; Inno Setup Script for EmbWorkbench Windows x64 Installer
 #ifndef AppVersion
-  #define AppVersion "0.2.0"
+  #define AppVersion "0.3.0"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\..\dist\EmbWorkbench-win64"
@@ -9,7 +9,7 @@
   #define OutputDir "..\..\dist"
 #endif
 #ifndef OutputBaseName
-  #define OutputBaseName "EmbWorkbench-v0.2.0-win64-setup"
+  #define OutputBaseName "EmbWorkbench-v0.3.0-win64-setup"
 #endif
 
 [Setup]

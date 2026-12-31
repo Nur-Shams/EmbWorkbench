@@ -9,7 +9,8 @@ namespace emb {
 
 ActivityBar::ActivityBar(QWidget *parent) : QWidget(parent) {
     setObjectName(QStringLiteral("ActivityBar"));
-    setFixedWidth(74);
+    setAttribute(Qt::WA_StyledBackground, true);
+    setFixedWidth(64);
 
     auto *root = new QVBoxLayout(this);
     root->setContentsMargins(0, 4, 0, 6);
@@ -21,10 +22,9 @@ ActivityBar::ActivityBar(QWidget *parent) : QWidget(parent) {
     root->addLayout(topLayout_);
     root->addStretch();
 
-    // Subtle Qt Creator divider above bottom action buttons
     auto *sep = new QFrame(this);
     sep->setFrameShape(QFrame::HLine);
-    sep->setStyleSheet(QStringLiteral("background-color: #363636; max-height: 1px; margin: 4px 8px;"));
+    sep->setStyleSheet(QStringLiteral("background-color: #2d313a; max-height: 1px; margin: 4px 8px;"));
     root->addWidget(sep);
 
     const QString termSvg = QStringLiteral(
@@ -33,15 +33,15 @@ ActivityBar::ActivityBar(QWidget *parent) : QWidget(parent) {
         "<path d='M7 9l3 3-3 3M13 15h4'/>"
         "</svg>");
     auto *termBtn = new QToolButton(this);
-    termBtn->setFixedSize(74, 46);
+    termBtn->setFixedSize(62, 42);
     termBtn->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
     termBtn->setText(QStringLiteral("Output"));
-    termBtn->setIcon(renderSvgIcon(termSvg, QColor(0xb0, 0xb0, 0xb0)));
-    termBtn->setIconSize(QSize(18, 18));
+    termBtn->setIcon(renderSvgIcon(termSvg, QColor(0xa6, 0xac, 0xb8)));
+    termBtn->setIconSize(QSize(16, 16));
     termBtn->setToolTip(QStringLiteral("Toggle Bottom Output / Terminal Pane (Ctrl+J)"));
     termBtn->setStyleSheet(QStringLiteral(
-        "QToolButton { background: transparent; color: #a8a8a8; border: none; font-size: 10px; padding: 4px 2px; }"
-        "QToolButton:hover { background: #333333; color: #ffffff; }"));
+        "QToolButton { background: transparent; color: #9ea4b0; border: none; font-size: 9px; padding: 3px 2px; }"
+        "QToolButton:hover { background: #262a33; color: #ffffff; }"));
     connect(termBtn, &QToolButton::clicked, this, &ActivityBar::toggleTerminalRequested);
     root->addWidget(termBtn);
 
@@ -51,15 +51,15 @@ ActivityBar::ActivityBar(QWidget *parent) : QWidget(parent) {
         "<path d='M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41'/>"
         "</svg>");
     auto *themeBtn = new QToolButton(this);
-    themeBtn->setFixedSize(74, 46);
+    themeBtn->setFixedSize(62, 42);
     themeBtn->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
     themeBtn->setText(QStringLiteral("Theme"));
-    themeBtn->setIcon(renderSvgIcon(themeSvg, QColor(0xb0, 0xb0, 0xb0)));
-    themeBtn->setIconSize(QSize(18, 18));
+    themeBtn->setIcon(renderSvgIcon(themeSvg, QColor(0xa6, 0xac, 0xb8)));
+    themeBtn->setIconSize(QSize(16, 16));
     themeBtn->setToolTip(QStringLiteral("Toggle Flat Dark / Light Theme"));
     themeBtn->setStyleSheet(QStringLiteral(
-        "QToolButton { background: transparent; color: #a8a8a8; border: none; font-size: 10px; padding: 4px 2px; }"
-        "QToolButton:hover { background: #333333; color: #ffffff; }"));
+        "QToolButton { background: transparent; color: #9ea4b0; border: none; font-size: 9px; padding: 3px 2px; }"
+        "QToolButton:hover { background: #262a33; color: #ffffff; }"));
     connect(themeBtn, &QToolButton::clicked, this, &ActivityBar::toggleThemeRequested);
     root->addWidget(themeBtn);
 }
@@ -69,10 +69,11 @@ QIcon ActivityBar::renderSvgIcon(const QString &svgMarkup, const QColor &color) 
     colored.replace(QStringLiteral("currentColor"), color.name());
     QSvgRenderer renderer(colored.toUtf8());
     QPixmap pm(48, 48);
+    pm.setDevicePixelRatio(2.0);
     pm.fill(Qt::transparent);
     QPainter painter(&pm);
     painter.setRenderHint(QPainter::Antialiasing, true);
-    renderer.render(&painter, QRectF(4, 4, 40, 40));
+    renderer.render(&painter, QRectF(2, 2, 20, 20));
     return QIcon(pm);
 }
 
@@ -83,13 +84,13 @@ int ActivityBar::addActivity(const QString &id,
     const int idx = buttons_.size();
     auto *btn = new QToolButton(this);
     btn->setObjectName(QStringLiteral("mode_%1").arg(id));
-    btn->setFixedSize(74, 58);
+    btn->setFixedSize(62, 48);
     btn->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
     btn->setText(shortLabel);
-    btn->setIconSize(QSize(24, 24));
+    btn->setIconSize(QSize(20, 20));
     btn->setToolTip(tooltip);
     btn->setCursor(Qt::PointingHandCursor);
-    btn->setIcon(renderSvgIcon(svgMarkup, QColor(0xa6, 0xa6, 0xa6)));
+    btn->setIcon(renderSvgIcon(svgMarkup, QColor(0x9e, 0xa4, 0xb0)));
 
     connect(btn, &QToolButton::clicked, this, [this, idx]() {
         if (currentIndex_ == idx) {
@@ -113,15 +114,15 @@ void ActivityBar::setActiveIndex(int index) {
         const bool active = (i == currentIndex_);
         buttons_[i]->setIcon(renderSvgIcon(
             svgSources_[i],
-            active ? QColor(0x41, 0xcd, 0x52) : QColor(0xa6, 0xa6, 0xa6)));
+            active ? QColor(0x41, 0xcd, 0x52) : QColor(0x9e, 0xa4, 0xb0)));
         buttons_[i]->setStyleSheet(active
             ? QStringLiteral(
-                "QToolButton { background: #191919; color: #ffffff; border: none; "
-                "border-left: 3px solid #41cd52; font-size: 10px; font-weight: 600; padding: 6px 2px; }")
+                "QToolButton { background: #262a33; color: #ffffff; border: none; "
+                "border-left: 3px solid #41cd52; font-size: 9px; font-weight: 600; padding: 4px 2px; }")
             : QStringLiteral(
-                "QToolButton { background: transparent; color: #a8a8a8; border: none; "
-                "border-left: 3px solid transparent; font-size: 10px; padding: 6px 2px; }"
-                "QToolButton:hover { background: #313131; color: #ececec; }"));
+                "QToolButton { background: transparent; color: #9ea4b0; border: none; "
+                "border-left: 3px solid transparent; font-size: 9px; padding: 4px 2px; }"
+                "QToolButton:hover { background: #1e2129; color: #eceef2; }"));
     }
 
     emit activitySelected(currentIndex_);

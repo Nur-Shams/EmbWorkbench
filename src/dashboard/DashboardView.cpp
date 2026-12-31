@@ -516,6 +516,7 @@ void DashboardModule::onEditModeToggled(bool editMode) {
 }
 
 void DashboardModule::onRefreshTick() {
+    if (!mainView_->isVisible()) return;
     for (auto *t : tiles_) t->updateLiveValue();
 }
 
